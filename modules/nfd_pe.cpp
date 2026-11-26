@@ -120,7 +120,7 @@ NFD_Binary::SIGNATURE_RECORD _PE_header_records[] = {
     {{0, XBinary::FT_PE32, XScanEngine::RECORD_TYPE_LINKER, XScanEngine::RECORD_NAME_WATCOMLINKER, "", "Win95/exe"},
      "'MZ'80000100000004000000FFFF0000B800000000000000400000000000000000000000000000000000000000000000000000000000000000000000700000000E1FBA0E00B409CD21B8014CCD21'This "
      "is a Windows 95 executable\r\n'24"},
-    {{0, XBinary::FT_PE, XScanEngine::RECORD_TYPE_STUB, XScanEngine::RECORD_NAME_VALVE, "", ""},
+    {{0, XBinary::FT_PE, XScanEngine::RECORD_TYPE_TOOL, XScanEngine::RECORD_NAME_VALVE, "", ""},
      "'MZ'............................................................................................................................'VLV'"},
     {{0, XBinary::FT_PE, XScanEngine::RECORD_TYPE_LINKER, XScanEngine::RECORD_NAME_UNILINK, "", ""},
      "'MZ'....................................................'UniLink!'"},
@@ -960,7 +960,7 @@ NFD_Binary::STRING_RECORD _PE_sectionNames_records[] = {
     {{0, XBinary::FT_PE, XScanEngine::RECORD_TYPE_COMPILER, XScanEngine::RECORD_NAME_GO, "1.XX", ""}, ".symtab"},  // TODO Check
     {{0, XBinary::FT_PE, XScanEngine::RECORD_TYPE_INSTALLER, XScanEngine::RECORD_NAME_GENTEEINSTALLER, "", ""}, ".gentee"},
     {{0, XBinary::FT_PE32, XScanEngine::RECORD_TYPE_PROTECTOR, XScanEngine::RECORD_NAME_HMIMYSPROTECTOR, "0.1", ""}, "hmimys"},
-    {{0, XBinary::FT_PE32, XScanEngine::RECORD_TYPE_PETOOL, XScanEngine::RECORD_NAME_HOODLUM, "", ""}, ".HOODLUM"},
+    {{0, XBinary::FT_PE32, XScanEngine::RECORD_TYPE_TOOL, XScanEngine::RECORD_NAME_HOODLUM, "", ""}, ".HOODLUM"},
     {{0, XBinary::FT_PE32, XScanEngine::RECORD_TYPE_PROTECTOR, XScanEngine::RECORD_NAME_INQUARTOSOBFUSCATOR, "", ""}, ".inq"},
     {{0, XBinary::FT_PE32, XScanEngine::RECORD_TYPE_PACKER, XScanEngine::RECORD_NAME_JDPACK, "", ""}, ".jdpack"},
     {{0, XBinary::FT_PE32, XScanEngine::RECORD_TYPE_PROTECTOR, XScanEngine::RECORD_NAME_KAOSPEDLLEXECUTABLEUNDETECTER, "", ""}, ".Kaos12"},
@@ -1050,7 +1050,7 @@ NFD_Binary::STRING_RECORD _PE_sectionNames_records[] = {
     {{0, XBinary::FT_PE, XScanEngine::RECORD_TYPE_PROTECTOR, XScanEngine::RECORD_NAME_VMPROTECT, "", ""}, ".vmp1"},
     {{0, XBinary::FT_PE, XScanEngine::RECORD_TYPE_PROTECTOR, XScanEngine::RECORD_NAME_VMPROTECT, "", ""}, ".vmp2"},
     {{0, XBinary::FT_PE, XScanEngine::RECORD_TYPE_PROTECTOR, XScanEngine::RECORD_NAME_VMPROTECT, "", ""}, ".vmp3"},
-    {{0, XBinary::FT_PE, XScanEngine::RECORD_TYPE_PETOOL, XScanEngine::RECORD_NAME_VMUNPACKER, "", ""}, ".dswlab"},      // TODO Check
+    {{0, XBinary::FT_PE, XScanEngine::RECORD_TYPE_TOOL, XScanEngine::RECORD_NAME_VMUNPACKER, "", ""}, ".dswlab"},      // TODO Check
     {{0, XBinary::FT_PE32, XScanEngine::RECORD_TYPE_PROTECTOR, XScanEngine::RECORD_NAME_WINKRIPT, "1.0", ""}, ".wkt0"},  // TODO Check!
     {{0, XBinary::FT_PE32, XScanEngine::RECORD_TYPE_PACKER, XScanEngine::RECORD_NAME_WINUPACK, "", ""}, ".Upack"},       // TODO Version
     {{0, XBinary::FT_PE, XScanEngine::RECORD_TYPE_INSTALLER, XScanEngine::RECORD_NAME_WISE, "", ""}, ".WISE"},
@@ -1060,7 +1060,7 @@ NFD_Binary::STRING_RECORD _PE_sectionNames_records[] = {
     {{0, XBinary::FT_PE, XScanEngine::RECORD_TYPE_PROTECTOR, XScanEngine::RECORD_NAME_XTREMEPROTECTOR, "", ""}, ".idata  "},
     {{0, XBinary::FT_PE, XScanEngine::RECORD_TYPE_PROTECTOR, XScanEngine::RECORD_NAME_XTREMEPROTECTOR, "", ""}, "XPROT   "},
     {{0, XBinary::FT_PE, XScanEngine::RECORD_TYPE_PROTECTOR, XScanEngine::RECORD_NAME_XTREAMLOK, "", ""}, ".xlok"},
-    {{0, XBinary::FT_PE, XScanEngine::RECORD_TYPE_PETOOL, XScanEngine::RECORD_NAME_XVOLKOLAK, "", ""}, ".xvlk"},
+    {{0, XBinary::FT_PE, XScanEngine::RECORD_TYPE_TOOL, XScanEngine::RECORD_NAME_XVOLKOLAK, "", ""}, ".xvlk"},
     {{0, XBinary::FT_PE32, XScanEngine::RECORD_TYPE_PROTECTOR, XScanEngine::RECORD_NAME_YODASCRYPTER, "1.X", ""}, "yC"},
     {{0, XBinary::FT_PE32, XScanEngine::RECORD_TYPE_PROTECTOR, XScanEngine::RECORD_NAME_YODASPROTECTOR, "1.0b", ""}, "yC"},
     {{0, XBinary::FT_PE32, XScanEngine::RECORD_TYPE_PROTECTOR, XScanEngine::RECORD_NAME_YODASPROTECTOR, "", ""}, ".yP"},
@@ -6857,7 +6857,7 @@ void NFD_PE::handle_Tools(QIODevice *pDevice, XScanEngine::SCAN_OPTIONS *pOption
 
         // Valve
         if (pPEInfo->basic_info.mapHeaderDetects.contains(XScanEngine::RECORD_NAME_VALVE)) {
-            _SCANS_STRUCT ss = NFD_Binary::getScansStruct(0, XBinary::FT_PE, XScanEngine::RECORD_TYPE_STUB, XScanEngine::RECORD_NAME_VALVE, "", "", 0);
+            _SCANS_STRUCT ss = NFD_Binary::getScansStruct(0, XBinary::FT_PE, XScanEngine::RECORD_TYPE_TOOL, XScanEngine::RECORD_NAME_VALVE, "", "", 0);
             pPEInfo->basic_info.mapResultTools.insert(ss.name, NFD_Binary::scansToScan(&(pPEInfo->basic_info), &ss));
         }
 
