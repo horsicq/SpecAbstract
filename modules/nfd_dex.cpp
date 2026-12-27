@@ -443,10 +443,13 @@ NFD_DEX::DEXINFO_STRUCT NFD_DEX::getInfo(QIODevice *pDevice, XScanEngine::SCANID
         qDebug("%lli msec", timer.elapsed());
 #endif
 
+        const auto lifetime = XBinary::retainPdStructLifetime(pPdStruct);
         NFD_Binary::stringScan(&result.basic_info.mapStringDetects, &result.listStrings, NFD_DEX::getStringRecords(), NFD_DEX::getStringRecordsSize(),
                                result.basic_info.id.fileType, XBinary::FT_DEX, &(result.basic_info), DETECTTYPE_DEXSTRING, pPdStruct);
+        if (pPdStruct && !XBinary::isPdStructLifetimeAlive(lifetime)) return result;
         NFD_Binary::stringScan(&result.basic_info.mapTypeDetects, &result.listTypeItemStrings, NFD_DEX::getTypeRecords(), NFD_DEX::getTypeRecordsSize(),
                                result.basic_info.id.fileType, XBinary::FT_DEX, &(result.basic_info), DETECTTYPE_DEXTYPE, pPdStruct);
+        if (pPdStruct && !XBinary::isPdStructLifetimeAlive(lifetime)) return result;
 
         if (pOptions->bIsDeepScan) {
             //            QList<XDEX_DEF::STRING_ITEM_ID> getList_STRING_ITEM_ID(&mapItems);

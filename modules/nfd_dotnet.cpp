@@ -114,12 +114,15 @@ NFD_DOTNET::DOTNETINFO_STRUCT NFD_DOTNET::getInfo(QIODevice *pDevice, XScanEngin
         result.listAnsiStrings = cliAssembly.getAnsiStrings(&(result.cliInfo), pPdStruct);
         result.listUnicodeStrings = cliAssembly.getUnicodeStrings(&(result.cliInfo), pPdStruct);
 
+        const auto lifetime = XBinary::retainPdStructLifetime(pPdStruct);
         NFD_Binary::stringScan(&result.basic_info.mapDotAnsiStringsDetects, &result.listAnsiStrings, NFD_DOTNET::getDotAnsiStringsRecords(),
                                NFD_DOTNET::getDotAnsiStringsRecordsSize(), result.basic_info.id.fileType, XBinary::FT_CLI_ASSEMBLY, &(result.basic_info),
                                DETECTTYPE_NETANSISTRING, pPdStruct);
+        if (pPdStruct && !XBinary::isPdStructLifetimeAlive(lifetime)) return result;
         NFD_Binary::stringScan(&result.basic_info.mapDotUnicodeStringsDetects, &result.listUnicodeStrings, NFD_DOTNET::getDotUnicodeStringsRecords(),
                                NFD_DOTNET::getDotUnicodeStringsRecordsSize(), result.basic_info.id.fileType, XBinary::FT_CLI_ASSEMBLY, &(result.basic_info),
                                DETECTTYPE_NETUNICODESTRING, pPdStruct);
+        if (pPdStruct && !XBinary::isPdStructLifetimeAlive(lifetime)) return result;
 
         NFD_DOTNET::handle_Protection(pDevice, pOptions, &result, pPdStruct);
 

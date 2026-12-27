@@ -19,8 +19,99 @@
  * SOFTWARE.
  */
 #include "nfd_archive.h"
+#include "nfd_archive_p.h"
+#include "nfd_archiveheaders.h"
+#include "nfd_compression.h"
+#include "nfd_containers.h"
+#include "nfd_legacy.h"
+#include "nfd_zip.h"
 
 NFD_Archive::NFD_Archive(XArchive *pArchive, XBinary::FILEPART filePart, const OPTIONS &scanOptions, XBinary::PDSTRUCT *pPdStruct)
     : Archive_Script(pArchive, filePart, scanOptions, pPdStruct)
 {
+}
+
+namespace {
+
+using Info = NFD_Binary::BASIC_INFO;
+
+void scanZip(QIODevice *device, Info &info, XBinary::PDSTRUCT *progress)
+{
+    XZip zip(device);
+    if (zip.isValid(progress)) {
+        info.id.fileType = XBinary::FT_ARCHIVE;
+        const QList<XArchive::RECORD> records = zip.getRecords(20000, progress);
+        NFD_ZIP::handle_Container(&info, &records, progress);
+    } else {
+        const XBinary::FT originalType = info.id.fileType;
+        info.id.fileType = XBinary::FT_ARCHIVE;
+        if (!NFD_ZIP::handle_ContainerHeader(device, &info, progress)) {
+            info.id.fileType = originalType;
+        }
+    }
+}
+
+template <typename Archive>
+void scanDirectory(QIODevice *device, Info &info, XScanEngine::RECORD_NAME name, XBinary::PDSTRUCT *progress)
+{
+    Archive archive(device);
+    if (!archive.isValid(progress)) return;
+
+    auto record = info.mapHeaderDetects.value(name);
+    record.sVersion = archive.getVersion();
+    record.sInfo = QString("%1 records").arg(archive.getNumberOfRecords(progress));
+    NFDArchive::storeArchive(info, record);
+}
+
+void scanArchiveHeader(QIODevice *device, XBinary &binary, Info &info, XBinary::PDSTRUCT *progress)
+{
+    const NFDArchive::DevicePosition position(device);
+    // The first eligible header owns the decision, even when validation fails.
+    const auto has = [&](XScanEngine::RECORD_NAME name, qint64 minimum) { return info.mapHeaderDetects.contains(name) && info.id.nSize >= minimum; };
+    const auto store = [&](XScanEngine::RECORD_NAME name) { NFDArchive::storeArchive(info, info.mapHeaderDetects.value(name)); };
+
+    if (has(XScanEngine::RECORD_NAME_ZIP, 22)) {
+        scanZip(device, info, progress);
+    } else if (has(XScanEngine::RECORD_NAME_GZIP, 9)) {
+        store(XScanEngine::RECORD_NAME_GZIP);
+    } else if (has(XScanEngine::RECORD_NAME_XAR, 9)) {
+        store(XScanEngine::RECORD_NAME_XAR);
+    } else if (has(XScanEngine::RECORD_NAME_LZFSE, 9)) {
+        store(XScanEngine::RECORD_NAME_LZFSE);
+    } else if (has(XScanEngine::RECORD_NAME_CAB, 30)) {
+        scanDirectory<XCab>(device, info, XScanEngine::RECORD_NAME_CAB, progress);
+    } else if (has(XScanEngine::RECORD_NAME_MACHOFAT, 30)) {
+        scanDirectory<XMACHOFat>(device, info, XScanEngine::RECORD_NAME_MACHOFAT, progress);
+    } else if (info.mapHeaderDetects.contains(XScanEngine::RECORD_NAME_RAR) && binary.read_array(0, 4) == "RE~^" && info.id.nSize >= 7) {
+        scanDirectory<XRar>(device, info, XScanEngine::RECORD_NAME_RAR, progress);
+    } else if (has(XScanEngine::RECORD_NAME_ZLIB, 32)) {
+        store(XScanEngine::RECORD_NAME_ZLIB);
+    } else if (has(XScanEngine::RECORD_NAME_XZ, 32)) {
+        store(XScanEngine::RECORD_NAME_XZ);
+    } else if (has(XScanEngine::RECORD_NAME_BZIP2, 9)) {
+        store(XScanEngine::RECORD_NAME_BZIP2);
+    }
+}
+
+}  // namespace
+
+void NFD_Binary::handle_Archives(QIODevice *pDevice, XScanEngine::SCAN_OPTIONS *pOptions, NFD_Binary::BINARYINFO_STRUCT *pBinaryInfo, XBinary::PDSTRUCT *pPdStruct)
+{
+    XBinary binary(pDevice, pOptions->bIsImage);
+    BASIC_INFO &info = pBinaryInfo->basic_info;
+
+    // Check outer containers first. A DMG data fork can itself start with zlib.
+    if (NFDContainers::detect(pDevice, pBinaryInfo, pPdStruct) || NFDLegacy::detect(pDevice, pBinaryInfo, pPdStruct) ||
+        NFDArchiveHeaders::detect(pDevice, pBinaryInfo, pPdStruct) || NFDCompression::detect(pDevice, pBinaryInfo, pPdStruct)) {
+        // Prefer structured results over earlier header guesses (notably ar and DEB).
+        for (auto it = info.mapResultArchives.constBegin(); it != info.mapResultArchives.constEnd(); ++it) {
+            if (it.key() != XScanEngine::RECORD_NAME_UNKNOWN) info.mapResultFormats.remove(it.key());
+        }
+    } else {
+        scanArchiveHeader(pDevice, binary, info, pPdStruct);
+        if (info.mapResultArchives.isEmpty()) return;
+    }
+
+    info.mapResultFormats.remove(XScanEngine::RECORD_NAME_PLAIN);
+    info.mapResultTexts.clear();
 }

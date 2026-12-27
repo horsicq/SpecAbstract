@@ -49,7 +49,6 @@ enum DETECTTYPE {
     DETECTTYPE_SECTIONNAME
 };
 
-// Forward declaration to use SpecAbstract::VI_STRUCT in prototypes without cyclic include
 class NFD_Binary : public Binary_Script {
     Q_OBJECT
 
@@ -68,7 +67,7 @@ public:
         QString sInfo;
     };
 
-    // Generic version/info result used by vi helpers (moved from SpecAbstract)
+    // Generic version/info result used by vi helpers
     struct VI_STRUCT {
         bool bIsValid;
         QString sVersion;
@@ -89,7 +88,7 @@ public:
         QString sInfo;
     };
 
-    // Unified scan record structure moved from SpecAbstract
+    // Unified scan record structure
     struct SCANS_STRUCT {
         qint64 nOffset;
         quint32 nVariant;
@@ -105,7 +104,7 @@ public:
         QVariant varExtra;
     };
 
-    // Core scanning context moved from SpecAbstract
+    // Core scanning context
     struct BASIC_INFO {
         qint64 nElapsedTime;
         XScanEngine::SCANID parentId;
@@ -166,7 +165,7 @@ public:
         QMap<XScanEngine::RECORD_NAME, SCAN_STRUCT> mapResultPETools;
     };
 
-    // Generic binary info container moved from SpecAbstract
+    // Generic binary info container
     struct BINARYINFO_STRUCT {
         BASIC_INFO basic_info;
         bool bIsPlainText;
@@ -175,7 +174,7 @@ public:
         QString sHeaderText;
     };
 
-    // Scan table descriptors (moved from SpecAbstract)
+    // Scan table descriptors
     struct _BASICINFO {
         quint32 nVariant;
         XBinary::FT fileType;
@@ -218,7 +217,7 @@ public:
     };
 
     // Accessors for centralized signature tables used by Binary scans
-    // These return pointers to the local g_* tables in nfd_binary.cpp and their byte sizes
+    // Size accessors return byte counts, not row counts.
     static SIGNATURE_RECORD *getBinaryRecords();
     static qint32 getBinaryRecordsSize();
     static SIGNATURE_RECORD *getDebugdataRecords();
@@ -228,10 +227,10 @@ public:
     static SIGNATURE_RECORD *getPEOverlayRecords();
     static qint32 getPEOverlayRecordsSize();
 
-    // Utility: stringify a scan struct (moved from SpecAbstract)
+    // Utility: stringify a scan struct
     static QString SCANS_STRUCT_toString(const SCANS_STRUCT *pScanStruct, bool bShowType = true);
 
-    // Utility: convert SCANS_STRUCT + BASIC_INFO into a concrete SCAN_STRUCT (moved from SpecAbstract)
+    // Utility: convert SCANS_STRUCT + BASIC_INFO into a concrete SCAN_STRUCT
     static SCAN_STRUCT scansToScan(BASIC_INFO *pBasicInfo, SCANS_STRUCT *pScansStruct);
 
     // Convert SCAN_STRUCT list to XScanEngine::SCANSTRUCT list
@@ -245,19 +244,19 @@ public:
     // Derive Operation System directly from a binary instance
     static SCANS_STRUCT detectOperationSystem(XBinary *pBinary, XBinary::PDSTRUCT *pPdStruct);
 
-    // Language aggregation helpers (moved from SpecAbstract)
+    // Language aggregation helpers
     static void getLanguage(QMap<XScanEngine::RECORD_NAME, SCAN_STRUCT> *pMapDetects, QMap<XScanEngine::RECORD_NAME, SCAN_STRUCT> *pMapLanguages,
                             XBinary::PDSTRUCT *pPdStruct);
     static void fixLanguage(QMap<XScanEngine::RECORD_NAME, SCAN_STRUCT> *pMapLanguages);
 
-    // Converters from FILEFORMATINFO to scan records (moved from SpecAbstract)
+    // Converters from FILEFORMATINFO to scan records
     static SCANS_STRUCT getFormatScansStruct(const XBinary::FILEFORMATINFO &fileFormatInfo);
     static SCANS_STRUCT getOperationSystemScansStruct(const XBinary::FILEFORMATINFO &fileFormatInfo);
 
     // Insert a header-detected record into result maps (packers/protectors/tools/SFX) if present
     static void addHeaderDetectToResults(BASIC_INFO *pBasicInfo, XScanEngine::RECORD_NAME rn, bool toProtector, bool toTool = false, bool toSFX = false);
 
-    // Moved from NFD_BinaryUtils: basic scan context init and final result synthesis
+    // Basic scan context init and final result synthesis
     static BASIC_INFO _initBasicInfo(XBinary *pBinary, XScanEngine::SCANID parentId, XScanEngine::SCAN_OPTIONS *pOptions, qint64 nOffset, XBinary::PDSTRUCT *pPdStruct);
     static void _handleResult(BASIC_INFO *pBasic_info, XBinary::PDSTRUCT *pPdStruct);
 
@@ -266,7 +265,7 @@ public:
 
     explicit NFD_Binary(XBinary *pBinary, XBinary::FILEPART filePart, const Binary_Script::OPTIONS &scanOptions, XBinary::PDSTRUCT *pPdStruct);
 
-    // Scanning helpers moved from SpecAbstract
+    // Scanning helpers
     static void memoryScan(QMap<XScanEngine::RECORD_NAME, SCANS_STRUCT> *pMapRecords, QIODevice *pDevice, XScanEngine::SCAN_OPTIONS *pOptions, qint64 nOffset,
                            qint64 nSize, SIGNATURE_RECORD *pRecords, qint32 nRecordsSize, XBinary::FT fileType1, XBinary::FT fileType2, BASIC_INFO *pBasicInfo,
                            DETECTTYPE detectType, XBinary::PDSTRUCT *pPdStruct);
@@ -290,12 +289,11 @@ public:
                                  SIGNATURE_RECORD *pRecords, qint32 nRecordsSize, XBinary::FT fileType1, XBinary::FT fileType2, BASIC_INFO *pBasicInfo,
                                  DETECTTYPE detectType, XBinary::PDSTRUCT *pPdStruct);
 
-    // Version-info helpers moved from SpecAbstract
+    // Version-info helpers
     static VI_STRUCT get_UPX_vi(QIODevice *pDevice, XScanEngine::SCAN_OPTIONS *pOptions, qint64 nOffset, qint64 nSize, XBinary::FT fileType,
                                 XBinary::PDSTRUCT *pPdStruct);
     static VI_STRUCT _get_UPX_vi(QIODevice *pDevice, XScanEngine::SCAN_OPTIONS *pOptions, qint64 nOffset, qint64 nSize, XBinary::FT fileType);
 
-    // Version-info helpers moved from SpecAbstract (delegated wrappers remain there)
     static VI_STRUCT get_Enigma_vi(QIODevice *pDevice, XScanEngine::SCAN_OPTIONS *pOptions, qint64 nOffset, qint64 nSize, XBinary::PDSTRUCT *pPdStruct);
     static VI_STRUCT get_DeepSea_vi(QIODevice *pDevice, XScanEngine::SCAN_OPTIONS *pOptions, qint64 nOffset, qint64 nSize, XBinary::PDSTRUCT *pPdStruct);
     static VI_STRUCT get_SmartAssembly_vi(QIODevice *pDevice, XScanEngine::SCAN_OPTIONS *pOptions, qint64 nOffset, qint64 nSize, XBinary::PDSTRUCT *pPdStruct);
@@ -307,13 +305,13 @@ public:
     static VI_STRUCT get_AndroidClang_vi(QIODevice *pDevice, XScanEngine::SCAN_OPTIONS *pOptions, qint64 nOffset, qint64 nSize, XBinary::PDSTRUCT *pPdStruct);
     static VI_STRUCT _get_AndroidClang_string(const QString &sString);
 
-    // Version-info helpers moved from SpecAbstract (GCC/Nim/Zig)
+    // Version-info helpers (GCC/Nim/Zig)
     static VI_STRUCT get_GCC_vi1(QIODevice *pDevice, XScanEngine::SCAN_OPTIONS *pOptions, qint64 nOffset, qint64 nSize, XBinary::PDSTRUCT *pPdStruct);
     static VI_STRUCT get_GCC_vi2(QIODevice *pDevice, XScanEngine::SCAN_OPTIONS *pOptions, qint64 nOffset, qint64 nSize, XBinary::PDSTRUCT *pPdStruct);
     static VI_STRUCT get_Nim_vi(QIODevice *pDevice, XScanEngine::SCAN_OPTIONS *pOptions, qint64 nOffset, qint64 nSize, XBinary::PDSTRUCT *pPdStruct);
     static VI_STRUCT get_Zig_vi(QIODevice *pDevice, XScanEngine::SCAN_OPTIONS *pOptions, qint64 nOffset, qint64 nSize, XBinary::PDSTRUCT *pPdStruct);
 
-    // String parsers moved from SpecAbstract
+    // String parsers
     static VI_STRUCT _get_GCC_string(const QString &sString);
     static VI_STRUCT _get_AlipayClang_string(const QString &sString);
     static VI_STRUCT _get_AlpineClang_string(const QString &sString);
@@ -359,7 +357,7 @@ public:
     static VI_STRUCT _get_SourceryCodeBench_string(const QString &sString);
     static VI_STRUCT _get_Rust_string(const QString &sString);
 
-    // Additional VI helpers moved from SpecAbstract
+    // Additional VI helpers
     static VI_STRUCT get_Watcom_vi(QIODevice *pDevice, XScanEngine::SCAN_OPTIONS *pOptions, qint64 nOffset, qint64 nSize, XBinary::PDSTRUCT *pPdStruct);
     static VI_STRUCT get_PyInstaller_vi(QIODevice *pDevice, XScanEngine::SCAN_OPTIONS *pOptions, qint64 nOffset, qint64 nSize, XBinary::PDSTRUCT *pPdStruct);
     static VI_STRUCT get_DWRAF_vi(QIODevice *pDevice, XScanEngine::SCAN_OPTIONS *pOptions, qint64 nOffset, qint64 nSize, XBinary::PDSTRUCT *pPdStruct);
@@ -370,49 +368,49 @@ public:
     static SCANS_STRUCT getScansStruct(quint32 nVariant, XBinary::FT fileType, XScanEngine::RECORD_TYPE type, XScanEngine::RECORD_NAME name, const QString &sVersion,
                                        const QString &sInfo, qint64 nOffset);
 
-    // Check if any protection-related detections are present (moved from SpecAbstract)
+    // Check if any protection-related detections are present
     static bool isProtectionPresent(BASIC_INFO *pBasicInfo, XBinary::PDSTRUCT *pPdStruct);
 
-    // Handle text-based file analysis (moved from SpecAbstract)
+    // Handle text-based file analysis
     static void handle_Texts(QIODevice *pDevice, XScanEngine::SCAN_OPTIONS *pOptions, BINARYINFO_STRUCT *pBinaryInfo, XBinary::PDSTRUCT *pPdStruct);
 
-    // Handle archive file analysis (moved from SpecAbstract)
+    // Handle archive file analysis
     static void handle_Archives(QIODevice *pDevice, XScanEngine::SCAN_OPTIONS *pOptions, BINARYINFO_STRUCT *pBinaryInfo, XBinary::PDSTRUCT *pPdStruct);
 
-    // Handle certificate analysis (moved from SpecAbstract)
+    // Handle certificate analysis
     static void handle_Certificates(QIODevice *pDevice, XScanEngine::SCAN_OPTIONS *pOptions, BINARYINFO_STRUCT *pBinaryInfo);
 
-    // Handle debug data analysis (moved from SpecAbstract)
+    // Handle debug data analysis
     static void handle_DebugData(QIODevice *pDevice, XScanEngine::SCAN_OPTIONS *pOptions, BINARYINFO_STRUCT *pBinaryInfo, XBinary::PDSTRUCT *pPdStruct);
 
-    // Handle format analysis (moved from SpecAbstract)
+    // Handle format analysis
     static void handle_Formats(QIODevice *pDevice, XScanEngine::SCAN_OPTIONS *pOptions, BINARYINFO_STRUCT *pBinaryInfo);
 
-    // Handle database analysis (moved from SpecAbstract)
+    // Handle database analysis
     static void handle_Databases(QIODevice *pDevice, XScanEngine::SCAN_OPTIONS *pOptions, BINARYINFO_STRUCT *pBinaryInfo);
 
-    // Handle image analysis (moved from SpecAbstract)
+    // Handle image analysis
     static void handle_Images(QIODevice *pDevice, XScanEngine::SCAN_OPTIONS *pOptions, BINARYINFO_STRUCT *pBinaryInfo);
 
-    // Handle installer data analysis (moved from SpecAbstract)
+    // Handle installer data analysis
     static void handle_InstallerData(QIODevice *pDevice, XScanEngine::SCAN_OPTIONS *pOptions, BINARYINFO_STRUCT *pBinaryInfo);
 
-    // Handle SFX data analysis (moved from SpecAbstract)
+    // Handle SFX data analysis
     static void handle_SFXData(QIODevice *pDevice, XScanEngine::SCAN_OPTIONS *pOptions, BINARYINFO_STRUCT *pBinaryInfo);
 
-    // Handle protector data analysis (moved from SpecAbstract)
+    // Handle protector data analysis
     static void handle_ProtectorData(QIODevice *pDevice, XScanEngine::SCAN_OPTIONS *pOptions, BINARYINFO_STRUCT *pBinaryInfo);
 
-    // Handle library data analysis (moved from SpecAbstract)
+    // Handle library data analysis
     static void handle_LibraryData(QIODevice *pDevice, XScanEngine::SCAN_OPTIONS *pOptions, BINARYINFO_STRUCT *pBinaryInfo);
 
-    // Handle resources analysis (moved from SpecAbstract)
+    // Handle resources analysis
     static void handle_Resources(QIODevice *pDevice, XScanEngine::SCAN_OPTIONS *pOptions, BINARYINFO_STRUCT *pBinaryInfo);
 
-    // Handle fix detects (moved from SpecAbstract)
+    // Handle fix detects
     static void handle_FixDetects(QIODevice *pDevice, XScanEngine::SCAN_OPTIONS *pOptions, BINARYINFO_STRUCT *pBinaryInfo);
 
-    // Get binary info (moved from SpecAbstract)
+    // Get binary info
     static BINARYINFO_STRUCT getInfo(QIODevice *pDevice, XBinary::FT fileType, XScanEngine::SCANID parentId, XScanEngine::SCAN_OPTIONS *pOptions, qint64 nOffset,
                                      XBinary::PDSTRUCT *pPdStruct);
 

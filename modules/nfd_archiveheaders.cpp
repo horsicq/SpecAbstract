@@ -1,59 +1,26 @@
 /* SPDX-License-Identifier: MIT */
 #include "nfd_archiveheaders.h"
-
-#include <QtEndian>
+#include "nfd_archive_p.h"
 
 namespace {
 
-quint8 byte(const QByteArray &data, int offset)
-{
-    return static_cast<quint8>(data.at(offset));
-}
-
-quint16 le16(const QByteArray &data, int offset)
-{
-    return qFromLittleEndian<quint16>(reinterpret_cast<const uchar *>(data.constData() + offset));
-}
-
-quint32 le32(const QByteArray &data, int offset)
-{
-    return qFromLittleEndian<quint32>(reinterpret_cast<const uchar *>(data.constData() + offset));
-}
-
-quint64 le64(const QByteArray &data, int offset)
-{
-    return qFromLittleEndian<quint64>(reinterpret_cast<const uchar *>(data.constData() + offset));
-}
-
-quint16 be16(const QByteArray &data, int offset)
-{
-    return qFromBigEndian<quint16>(reinterpret_cast<const uchar *>(data.constData() + offset));
-}
-
-quint32 be32(const QByteArray &data, int offset)
-{
-    return qFromBigEndian<quint32>(reinterpret_cast<const uchar *>(data.constData() + offset));
-}
+using NFDArchive::be16;
+using NFDArchive::be32;
+using NFDArchive::le16;
+using NFDArchive::le32;
+using NFDArchive::le64;
+using NFDArchive::u8;
 
 quint32 crc32(const QByteArray &data)
 {
     return XBinary::_getCRC32(data, 0xffffffffU, XBinary::_getCRC32Table_EDB88320()) ^ 0xffffffffU;
 }
 
-bool add(NFD_Binary::BINARYINFO_STRUCT *info, XScanEngine::RECORD_NAME name, const QString &version, const QString &detail, const QString &customName = QString())
-{
-    info->basic_info.id.fileType = XBinary::FT_ARCHIVE;
-    NFD_Binary::SCANS_STRUCT record = NFD_Binary::getScansStruct(0, XBinary::FT_ARCHIVE, XScanEngine::RECORD_TYPE_FORMAT, name, version, detail, 0);
-    record.sName = customName;
-    info->basic_info.mapResultArchives.insert(name, NFD_Binary::scansToScan(&info->basic_info, &record));
-    return true;
-}
-
 bool vint(const QByteArray &data, int &offset, quint64 &value)
 {
     value = 0;
     for (int i = 0; i < 10 && offset < data.size(); ++i) {
-        const quint8 ch = byte(data, offset++);
+        const quint8 ch = u8(data, offset++);
         if (i == 9 && ch > 1) return false;
         value |= static_cast<quint64>(ch & 0x7f) << (7 * i);
         if (!(ch & 0x80)) return true;
@@ -69,16 +36,16 @@ bool lha(XBinary &binary, const QByteArray &header, NFD_Binary::BINARYINFO_STRUC
     const bool lh = method.size() == 5 && method.startsWith("-lh") && method.endsWith('-') && QByteArray("0123456789abcdex").contains(method.at(3));
     const bool lz = method == "-lzs-" || method == "-lz4-" || method == "-lz5-";
     if (!pma && !lh && !lz) return false;
-    const quint8 level = byte(header, 20);
+    const quint8 level = u8(header, 20);
     if (level > 3 || (pma && level != 0)) return false;
-    quint64 headerSize = level < 2 ? byte(header, 0) + 2U : le16(header, 0);
+    quint64 headerSize = level < 2 ? u8(header, 0) + 2U : le16(header, 0);
     if (level == 3) {
         if (header.size() < 32 || le16(header, 0) != 4) return false;
         headerSize = le32(header, 24);
     }
     // LHA for OS-9/68k records the size excluding its first two bytes.
     // The OS field is the discriminator used by lhasa for this legacy variant.
-    if (level == 2 && byte(header, 23) == 'K') headerSize += 2;
+    if (level == 2 && u8(header, 23) == 'K') headerSize += 2;
     const quint64 minimum = level == 0 ? 24 : level == 1 ? 27 : level == 2 ? 26 : 32;
     if (headerSize < minimum || headerSize > 1024 * 1024 || headerSize > static_cast<quint64>(binary.getSize()) ||
         le32(header, 7) > static_cast<quint64>(binary.getSize()) - headerSize)
@@ -87,8 +54,8 @@ bool lha(XBinary &binary, const QByteArray &header, NFD_Binary::BINARYINFO_STRUC
     if (static_cast<quint64>(full.size()) != headerSize) return false;
     if (level < 2) {
         quint32 sum = 0;
-        for (int i = 2; i < full.size(); ++i) sum += byte(full, i);
-        if ((sum & 0xff) != byte(full, 1) || byte(full, 21) > headerSize - minimum) return false;
+        for (int i = 2; i < full.size(); ++i) sum += u8(full, i);
+        if ((sum & 0xff) != u8(full, 1) || u8(full, 21) > headerSize - minimum) return false;
     } else {
         // Extended header lengths include their own size fields. Require the
         // terminator inside the declared header; do not walk packed file data.
@@ -102,8 +69,8 @@ bool lha(XBinary &binary, const QByteArray &header, NFD_Binary::BINARYINFO_STRUC
             pos += static_cast<int>(length);
         }
     }
-    return add(info, pma ? XScanEngine::RECORD_NAME_UNKNOWN : XScanEngine::RECORD_NAME_LHA, QString(),
-               QString("header level %1, method %2").arg(level).arg(QString::fromLatin1(method)), pma ? QString("PMA") : QString());
+    return NFDArchive::addArchive(info, pma ? XScanEngine::RECORD_NAME_UNKNOWN : XScanEngine::RECORD_NAME_LHA, QString(),
+                                  QString("header level %1, method %2").arg(level).arg(QString::fromLatin1(method)), pma ? QString("PMA") : QString());
 }
 
 bool sevenZip(XBinary &binary, const QByteArray &header, NFD_Binary::BINARYINFO_STRUCT *info)
@@ -124,7 +91,7 @@ bool sevenZip(XBinary &binary, const QByteArray &header, NFD_Binary::BINARYINFO_
     } else {
         detail = "start header CRC verified";
     }
-    return add(info, XScanEngine::RECORD_NAME_7Z, QString("%1.%2").arg(byte(header, 6)).arg(byte(header, 7)), detail);
+    return NFDArchive::addArchive(info, XScanEngine::RECORD_NAME_7Z, QString("%1.%2").arg(u8(header, 6)).arg(u8(header, 7)), detail);
 }
 
 bool rar(XBinary &binary, const QByteArray &header, NFD_Binary::BINARYINFO_STRUCT *info)
@@ -132,7 +99,7 @@ bool rar(XBinary &binary, const QByteArray &header, NFD_Binary::BINARYINFO_STRUC
     if (header.size() >= 20 && header.left(7) == QByteArray::fromHex("526172211a0700")) {
         const quint16 flags = le16(header, 10);
         const quint16 size = le16(header, 12);
-        if (byte(header, 9) != 0x73 || size < 13 || size > binary.getSize() - 7) return false;
+        if (u8(header, 9) != 0x73 || size < 13 || size > binary.getSize() - 7) return false;
         // RAR <=2.9 embeds comments in HEAD_SIZE but excludes those bytes
         // from the main header CRC, as documented in UnRAR arcread.cpp.
         const int checkedSize = flags & 2 ? 13 : size;
@@ -141,7 +108,7 @@ bool rar(XBinary &binary, const QByteArray &header, NFD_Binary::BINARYINFO_STRUC
         QString detail = "archive header CRC verified";
         if (flags & 1) detail += ", volume";
         if (flags & 0x80) detail += ", encrypted headers";
-        return add(info, XScanEngine::RECORD_NAME_RAR, "1.5-4.x", detail);
+        return NFDArchive::addArchive(info, XScanEngine::RECORD_NAME_RAR, "1.5-4.x", detail);
     }
     if (header.size() >= 15 && header.left(8) == QByteArray::fromHex("526172211a070100")) {
         int pos = 12;
@@ -169,15 +136,15 @@ bool rar(XBinary &binary, const QByteArray &header, NFD_Binary::BINARYINFO_STRUC
             if (body.size() - cursor < required) return false;
         }
         if (dataSize > static_cast<quint64>(binary.getSize()) - 12 - static_cast<quint64>(block.size())) return false;
-        return add(info, XScanEngine::RECORD_NAME_RAR, "5.0",
-                   type == 4 ? "RAR5 format; encrypted archive header CRC verified" : "RAR5 format; archive header CRC verified");
+        return NFDArchive::addArchive(info, XScanEngine::RECORD_NAME_RAR, "5.0",
+                                      type == 4 ? "RAR5 format; encrypted archive header CRC verified" : "RAR5 format; archive header CRC verified");
     }
     return false;
 }
 
 bool tar(const QByteArray &header, NFD_Binary::BINARYINFO_STRUCT *info)
 {
-    if (header.size() < 512 || !byte(header, 0)) return false;
+    if (header.size() < 512 || !u8(header, 0)) return false;
     bool ok = false;
     QByteArray field = header.mid(148, 8);
     field.replace('\0', ' ');
@@ -186,16 +153,16 @@ bool tar(const QByteArray &header, NFD_Binary::BINARYINFO_STRUCT *info)
     quint32 sum = 0;
     qint32 signedSum = 0;
     for (int i = 0; i < 512; ++i) {
-        const quint8 ch = i >= 148 && i < 156 ? 32 : byte(header, i);
+        const quint8 ch = i >= 148 && i < 156 ? 32 : u8(header, i);
         sum += ch;
         signedSum += ch < 128 ? ch : static_cast<qint32>(ch) - 256;
     }
     if (expected != sum && (signedSum < 0 || expected != static_cast<quint32>(signedSum))) return false;
     QString detail = "V7 header";
-    if (header.mid(257, 6) == QByteArray("ustar\0", 6)) detail = byte(header, 156) == 'x' || byte(header, 156) == 'g' ? "POSIX pax header" : "POSIX ustar header";
+    if (header.mid(257, 6) == QByteArray("ustar\0", 6)) detail = u8(header, 156) == 'x' || u8(header, 156) == 'g' ? "POSIX pax header" : "POSIX ustar header";
     else if (header.mid(257, 6) == "ustar ") detail = "GNU header";
     else if (header.mid(257, 6) != QByteArray(6, '\0')) return false;
-    return add(info, XScanEngine::RECORD_NAME_TAR, QString(), detail);
+    return NFDArchive::addArchive(info, XScanEngine::RECORD_NAME_TAR, QString(), detail);
 }
 
 QString versionText(quint16 number)
@@ -208,39 +175,39 @@ QString versionText(quint16 number)
 bool compression(XBinary &binary, const QByteArray &header, NFD_Binary::BINARYINFO_STRUCT *info)
 {
     if (header.size() >= 6 && header.left(2) == QByteArray::fromHex("1f9d")) {
-        const quint8 flags = byte(header, 2);
+        const quint8 flags = u8(header, 2);
         const int bits = flags & 0x1f;
-        if (!(flags & 0x60) && bits >= 9 && bits <= 16 && !(byte(header, 4) & 1)) {
-            return add(info, XScanEngine::RECORD_NAME_UNKNOWN, QString(), QString("LZW, %1-bit maximum%2").arg(bits).arg(flags & 0x80 ? ", block mode" : ""),
-                       "compress (Z)");
+        if (!(flags & 0x60) && bits >= 9 && bits <= 16 && !(u8(header, 4) & 1)) {
+            return NFDArchive::addArchive(info, XScanEngine::RECORD_NAME_UNKNOWN, QString(),
+                                          QString("LZW, %1-bit maximum%2").arg(bits).arg(flags & 0x80 ? ", block mode" : ""), "compress (Z)");
         }
     }
-    if (header.size() >= 36 && header.left(4) == "LZIP" && byte(header, 4) == 1) {
-        const int bits = byte(header, 5) & 31;
-        if (bits < 12 || bits > 29 || byte(header, 6) != 0) return false;
+    if (header.size() >= 36 && header.left(4) == "LZIP" && u8(header, 4) == 1) {
+        const int bits = u8(header, 5) & 31;
+        if (bits < 12 || bits > 29 || u8(header, 6) != 0) return false;
         const QByteArray trailer = binary.read_array(binary.getSize() - 20, 20);
         if (trailer.size() != 20) return false;
         const quint64 memberSize = le64(trailer, 12);
         if (memberSize < 36 || memberSize > static_cast<quint64>(binary.getSize())) return false;
         const QByteArray lastHeader = binary.read_array(binary.getSize() - static_cast<qint64>(memberSize), 6);
-        if (lastHeader.size() != 6 || lastHeader.left(4) != "LZIP" || byte(lastHeader, 4) != 1) return false;
-        return add(info, XScanEngine::RECORD_NAME_LZIP, "1", "member header and trailer", "LZIP");
+        if (lastHeader.size() != 6 || lastHeader.left(4) != "LZIP" || u8(lastHeader, 4) != 1) return false;
+        return NFDArchive::addArchive(info, XScanEngine::RECORD_NAME_LZIP, "1", "member header and trailer", "LZIP");
     }
     if (header.size() >= 31 && header.left(9) == QByteArray::fromHex("894c5a4f000d0a1a0a")) {
         const quint16 version = be16(header, 9);
         if (version < 0x900) return false;
         int pos = version >= 0x940 ? 15 : 13;
         if (version >= 0x940 && be16(header, 13) < 0x900) return false;
-        const quint8 method = byte(header, pos++);
+        const quint8 method = u8(header, pos++);
         if (method < 1 || method > 3) return false;
-        if (version >= 0x940 && byte(header, pos++) > 9) return false;
+        if (version >= 0x940 && u8(header, pos++) > 9) return false;
         if (pos > header.size() - 4) return false;
         const quint32 flags = be32(header, pos);
         pos += 4;
         if (flags & 0x800) pos += 4;
         pos += version >= 0x940 ? 12 : 8;
         if (pos >= header.size()) return false;
-        const int end = pos + 1 + byte(header, pos);
+        const int end = pos + 1 + u8(header, pos);
         const QByteArray full = binary.read_array(9, end + 4 - 9);
         if (full.size() != end + 4 - 9) return false;
         const QByteArray checked = full.left(full.size() - 4);
@@ -258,7 +225,7 @@ bool compression(XBinary &binary, const QByteArray &header, NFD_Binary::BINARYIN
         QString detail =
             QString("header checksum verified, method %1, writer %2, LZO library %3").arg(method).arg(versionText(version)).arg(versionText(be16(header, 11)));
         if (version >= 0x940) detail += ", minimum reader " + versionText(be16(header, 13));
-        return add(info, XScanEngine::RECORD_NAME_UNKNOWN, QString(), detail, "lzop");
+        return NFDArchive::addArchive(info, XScanEngine::RECORD_NAME_UNKNOWN, QString(), detail, "lzop");
     }
     return false;
 }
@@ -270,10 +237,7 @@ bool NFDArchiveHeaders::detect(QIODevice *pDevice, NFD_Binary::BINARYINFO_STRUCT
     if (!pDevice || !pInfo || !XBinary::isPdStructNotCanceled(pPdStruct)) return false;
     XBinary binary(pDevice);
     if (pDevice->isSequential() || binary.getSize() <= 0) return false;
-    const qint64 saved = pDevice->pos();
+    const NFDArchive::DevicePosition position(pDevice);
     const QByteArray header = binary.read_array(0, qMin(binary.getSize(), static_cast<qint64>(512)));
-    const bool found =
-        sevenZip(binary, header, pInfo) || rar(binary, header, pInfo) || lha(binary, header, pInfo) || tar(header, pInfo) || compression(binary, header, pInfo);
-    if (saved >= 0) pDevice->seek(saved);
-    return found;
+    return sevenZip(binary, header, pInfo) || rar(binary, header, pInfo) || lha(binary, header, pInfo) || tar(header, pInfo) || compression(binary, header, pInfo);
 }

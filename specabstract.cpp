@@ -19,20 +19,75 @@
  * SOFTWARE.
  */
 #include "specabstract.h"
-#include "modules/nfd_binary.h"
-#include "modules/nfd_elf.h"
-#include "modules/nfd_javaclass.h"
-#include "modules/nfd_apk.h"
-#include "modules/nfd_le.h"
-#include "modules/nfd_lx.h"
-#include "modules/nfd_ne.h"
-#include "modules/nfd_dex.h"
-#include "modules/nfd_pe.h"
 #include "modules/nfd_dotnet.h"
-#include "modules/nfd_text.h"
-#include "modules/nfd_dex.h"
+#include <algorithm>
 
-#include "signatures.cpp"  // Do not include in CMAKE files!
+namespace {
+
+// A module owns its format-specific data. Only the common scan state crosses
+// the engine boundary, including the parent of nested scans.
+struct DetectionRequest {
+    QIODevice *device;
+    const XScanEngine::SCANID &parentId;
+    XScanEngine::SCAN_OPTIONS *options;
+    XBinary::PDSTRUCT *progress;
+
+    template <typename Detector>
+    NFD_Binary::BASIC_INFO run() const
+    {
+        return Detector::getInfo(device, parentId, options, 0, progress).basic_info;
+    }
+
+    NFD_Binary::BASIC_INFO detect(XBinary::FT fileType) const
+    {
+        switch (fileType) {
+            case XBinary::FT_PE32:
+            case XBinary::FT_PE64: return run<NFD_PE>();
+            case XBinary::FT_ELF32:
+            case XBinary::FT_ELF64: return run<NFD_ELF>();
+            case XBinary::FT_MACHO32:
+            case XBinary::FT_MACHO64: return run<NFD_MACH>();
+            case XBinary::FT_LE: return run<NFD_LE>();
+            case XBinary::FT_LX: return run<NFD_LX>();
+            case XBinary::FT_NE: return run<NFD_NE>();
+            case XBinary::FT_MSDOS: return run<NFD_MSDOS>();
+            case XBinary::FT_JAR: return run<NFD_JAR>();
+            case XBinary::FT_APK: return run<NFD_APK>();
+            case XBinary::FT_ZIP:
+            case XBinary::FT_IPA: return run<NFD_ZIP>();
+            case XBinary::FT_JAVACLASS: return run<NFD_JavaClass>();
+            case XBinary::FT_CLI_ASSEMBLY: return run<NFD_DOTNET>();
+            case XBinary::FT_DEX: return run<NFD_DEX>();
+            case XBinary::FT_AMIGAHUNK: return run<NFD_Amiga>();
+            case XBinary::FT_PDF: return run<NFD_PDF>();
+            case XBinary::FT_JPEG: return run<NFD_JPEG>();
+            case XBinary::FT_CFBF: return run<NFD_CFBF>();
+            case XBinary::FT_COM: return run<NFD_COM>();
+            default: return NFD_Binary::getInfo(device, fileType, parentId, options, 0, progress).basic_info;
+        }
+    }
+};
+
+// The PE and its CLI metadata can describe the same tool. Keep the PE result
+// with its version details, plus any tools found only in the CLI pass.
+void removeParentMatches(QList<XScanEngine::SCANSTRUCT> &records, const XScanEngine::SCANID &parent, const QList<XScanEngine::SCANSTRUCT> &previous)
+{
+    if (parent.sUuid.isEmpty() || (parent.fileType != XBinary::FT_PE32 && parent.fileType != XBinary::FT_PE64)) return;
+
+    const auto alreadyReported = [&](const XScanEngine::SCANSTRUCT &record) {
+        if (record.type != XScanEngine::RECORD_TYPE_NETOBFUSCATOR && record.type != XScanEngine::RECORD_TYPE_NETCOMPRESSOR) return false;
+        for (const auto &candidate : previous) {
+            if (candidate.id.sUuid != parent.sUuid || candidate.type != record.type) continue;
+            if (candidate.name == record.name) return true;
+            // The deep PE scan can refine the shared Confuser metadata marker.
+            if (candidate.name == XScanEngine::RECORD_NAME_CONFUSEREX && record.name == XScanEngine::RECORD_NAME_CONFUSER) return true;
+        }
+        return false;
+    };
+    records.erase(std::remove_if(records.begin(), records.end(), alreadyReported), records.end());
+}
+
+}  // namespace
 
 SpecAbstract::SpecAbstract(QObject *pParent) : XScanEngine(pParent)
 {
@@ -40,7 +95,7 @@ SpecAbstract::SpecAbstract(QObject *pParent) : XScanEngine(pParent)
 
 QString SpecAbstract::getEngineName()
 {
-    return QString("nfd");
+    return QStringLiteral("nfd");
 }
 
 XScanEngine::SCANENGINETYPE SpecAbstract::getEngineType()
@@ -51,92 +106,29 @@ XScanEngine::SCANENGINETYPE SpecAbstract::getEngineType()
 void SpecAbstract::_processDetect(XScanEngine::SCANID *pScanID, XScanEngine::SCAN_RESULT *pScanResult, QIODevice *pDevice, const XScanEngine::SCANID &parentId,
                                   XBinary::FT fileType, XScanEngine::SCAN_OPTIONS *pScanOptions, bool bAddUnknown, XBinary::PDSTRUCT *pPdStruct)
 {
-    BASIC_INFO basic_info = {};
+    const DetectionRequest request = {pDevice, parentId, pScanOptions, pPdStruct};
+    NFD_Binary::BASIC_INFO info = request.detect(fileType);
 
-    if ((fileType == XBinary::FT_PE32) || (fileType == XBinary::FT_PE64)) {
-        NFD_PE::PEINFO_STRUCT pe_info = NFD_PE::getInfo(pDevice, parentId, pScanOptions, 0, pPdStruct);
-        basic_info = pe_info.basic_info;
-    } else if ((fileType == XBinary::FT_ELF32) || (fileType == XBinary::FT_ELF64)) {
-        NFD_ELF::ELFINFO_STRUCT elf_info = NFD_ELF::getInfo(pDevice, parentId, pScanOptions, 0, pPdStruct);
-        basic_info = elf_info.basic_info;
-    } else if ((fileType == XBinary::FT_MACHO32) || (fileType == XBinary::FT_MACHO64)) {
-        NFD_MACH::MACHOINFO_STRUCT mach_info = NFD_MACH::getInfo(pDevice, parentId, pScanOptions, 0, pPdStruct);
-        basic_info = mach_info.basic_info;
-    } else if (fileType == XBinary::FT_LE) {
-        NFD_LE::LEINFO_STRUCT le_info = NFD_LE::getInfo(pDevice, parentId, pScanOptions, 0, pPdStruct);
-        basic_info = le_info.basic_info;
-    } else if (fileType == XBinary::FT_LX) {
-        NFD_LX::LXINFO_STRUCT lx_info = NFD_LX::getInfo(pDevice, parentId, pScanOptions, 0, pPdStruct);
-        basic_info = lx_info.basic_info;
-    } else if (fileType == XBinary::FT_NE) {
-        NFD_NE::NEINFO_STRUCT ne_info = NFD_NE::getInfo(pDevice, parentId, pScanOptions, 0, pPdStruct);
-        basic_info = ne_info.basic_info;
-    } else if (fileType == XBinary::FT_MSDOS) {
-        NFD_MSDOS::MSDOSINFO_STRUCT msdos_info = NFD_MSDOS::getInfo(pDevice, parentId, pScanOptions, 0, pPdStruct);
-        basic_info = msdos_info.basic_info;
-    } else if (fileType == XBinary::FT_JAR) {
-        NFD_JAR::JARINFO_STRUCT jar_info = NFD_JAR::getInfo(pDevice, parentId, pScanOptions, 0, pPdStruct);
-        basic_info = jar_info.basic_info;
-    } else if (fileType == XBinary::FT_APK) {
-        NFD_APK::APKINFO_STRUCT apk_info = NFD_APK::getInfo(pDevice, parentId, pScanOptions, 0, pPdStruct);
-        basic_info = apk_info.basic_info;
-    } else if ((fileType == XBinary::FT_ZIP) || (fileType == XBinary::FT_IPA)) {
-        // mb TODO split detects
-        NFD_ZIP::ZIPINFO_STRUCT zip_info = NFD_ZIP::getInfo(pDevice, parentId, pScanOptions, 0, pPdStruct);
-        basic_info = zip_info.basic_info;
-    } else if (fileType == XBinary::FT_JAVACLASS) {
-        NFD_JavaClass::JAVACLASSINFO_STRUCT javaclass_info = NFD_JavaClass::getInfo(pDevice, parentId, pScanOptions, 0, pPdStruct);
-        basic_info = javaclass_info.basic_info;
-    } else if (fileType == XBinary::FT_CLI_ASSEMBLY) {
-        NFD_DOTNET::DOTNETINFO_STRUCT dotnet_info = NFD_DOTNET::getInfo(pDevice, parentId, pScanOptions, 0, pPdStruct);
-        basic_info = dotnet_info.basic_info;
-    } else if (fileType == XBinary::FT_DEX) {
-        NFD_DEX::DEXINFO_STRUCT dex_info = NFD_DEX::getInfo(pDevice, parentId, pScanOptions, 0, pPdStruct);
-        basic_info = dex_info.basic_info;
-    } else if (fileType == XBinary::FT_AMIGAHUNK) {
-        NFD_Amiga::AMIGAHUNKINFO_STRUCT amigaHunk_info = NFD_Amiga::getInfo(pDevice, parentId, pScanOptions, 0, pPdStruct);
-        basic_info = amigaHunk_info.basic_info;
-    } else if (fileType == XBinary::FT_PDF) {
-        NFD_PDF::PDFINFO_STRUCT pdf_info = NFD_PDF::getInfo(pDevice, parentId, pScanOptions, 0, pPdStruct);
-        basic_info = pdf_info.basic_info;
-    } else if (fileType == XBinary::FT_JPEG) {
-        NFD_JPEG::JPEGINFO_STRUCT jpeg_info = NFD_JPEG::getInfo(pDevice, parentId, pScanOptions, 0, pPdStruct);
-        basic_info = jpeg_info.basic_info;
-    } else if (fileType == XBinary::FT_CFBF) {
-        NFD_CFBF::CFBFINFO_STRUCT cfbf_info = NFD_CFBF::getInfo(pDevice, parentId, pScanOptions, 0, pPdStruct);
-        basic_info = cfbf_info.basic_info;
-    } else if (fileType == XBinary::FT_COM) {
-        NFD_COM::COMINFO_STRUCT com_info = NFD_COM::getInfo(pDevice, parentId, pScanOptions, 0, pPdStruct);
-        basic_info = com_info.basic_info;
-    } else {
-        NFD_Binary::BINARYINFO_STRUCT binary_info = NFD_Binary::getInfo(pDevice, fileType, parentId, pScanOptions, 0, pPdStruct);
-        basic_info = binary_info.basic_info;
+    if (bAddUnknown && info.listDetects.isEmpty()) {
+        NFD_Binary::SCANS_STRUCT unknown = {};
+        unknown.type = RECORD_TYPE_UNKNOWN;
+        unknown.name = RECORD_NAME_UNKNOWN;
+        unknown.bIsUnknown = true;
+        info.listDetects.append(NFD_Binary::scansToScan(&info, &unknown));
     }
 
-    if (bAddUnknown) {
-        if (!basic_info.listDetects.count()) {
-            _SCANS_STRUCT ssUnknown = {};
-
-            // scanStruct.id = resultId;
-            // scanStruct.parentId = parentId;
-            ssUnknown.type = SpecAbstract::RECORD_TYPE_UNKNOWN;
-            ssUnknown.name = SpecAbstract::RECORD_NAME_UNKNOWN;
-            ssUnknown.bIsUnknown = true;
-
-            basic_info.listDetects.append(NFD_Binary::scansToScan(&basic_info, &ssUnknown));
-        }
+    // Only sort this pass. Earlier passes may already have appended records.
+    QList<XScanEngine::SCANSTRUCT> records = NFD_Binary::convert(&info.listDetects);
+    if (fileType == XBinary::FT_CLI_ASSEMBLY) {
+        removeParentMatches(records, parentId, pScanResult->listRecords);
     }
-
-    QList<XScanEngine::SCANSTRUCT> listScanStructs = NFD_Binary::convert(&(basic_info.listDetects));
-
     if (pScanOptions->bIsSort) {
-        sortRecords(&listScanStructs);
+        sortRecords(&records);
     }
 
-    pScanResult->listRecords.append(listScanStructs);
-    pScanResult->listDebugRecords.append(NFD_Binary::convertHeur(&(basic_info.listHeurs)));
-
+    pScanResult->listRecords.append(records);
+    pScanResult->listDebugRecords.append(NFD_Binary::convertHeur(&info.listHeurs));
     if (pScanID) {
-        *pScanID = basic_info.id;
+        *pScanID = info.id;
     }
 }

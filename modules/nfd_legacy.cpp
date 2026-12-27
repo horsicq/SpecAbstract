@@ -2,9 +2,9 @@
  * MIT License
  */
 #include "nfd_legacy.h"
+#include "nfd_archive_p.h"
 
 #include <QSet>
-#include <QtEndian>
 #include <algorithm>
 #include <cstring>
 
@@ -21,12 +21,8 @@ bool within(qint64 total, qint64 offset, qint64 length)
 
 class Reader {
 public:
-    Reader(QIODevice *device, XBinary::PDSTRUCT *pd) : device(device), pd(pd), saved(device->pos()), size(device->size()), budget(MAX_READ)
+    Reader(QIODevice *device, XBinary::PDSTRUCT *pd) : device(device), pd(pd), position(device), size(device->size()), budget(MAX_READ)
     {
-    }
-    ~Reader()
-    {
-        if (device && saved >= 0) device->seek(saved);
     }
     bool active()
     {
@@ -42,29 +38,15 @@ public:
     }
     QIODevice *device;
     XBinary::PDSTRUCT *pd;
-    qint64 saved, size, budget;
+    NFDArchive::DevicePosition position;
+    qint64 size, budget;
 };
 
-quint8 u8(const QByteArray &b, int n)
-{
-    return static_cast<quint8>(b.at(n));
-}
-quint16 be16(const QByteArray &b, int n)
-{
-    return qFromBigEndian<quint16>(b.constData() + n);
-}
-quint32 be32(const QByteArray &b, int n)
-{
-    return qFromBigEndian<quint32>(b.constData() + n);
-}
-quint16 le16(const QByteArray &b, int n)
-{
-    return qFromLittleEndian<quint16>(b.constData() + n);
-}
-quint32 le32(const QByteArray &b, int n)
-{
-    return qFromLittleEndian<quint32>(b.constData() + n);
-}
+using NFDArchive::be16;
+using NFDArchive::be32;
+using NFDArchive::le16;
+using NFDArchive::le32;
+using NFDArchive::u8;
 
 quint16 crc16(const QByteArray &b, int start, int length, bool ccitt)
 {
@@ -592,8 +574,11 @@ bool NFDLegacy::detect(QIODevice *pDevice, NFD_Binary::BINARYINFO_STRUCT *pInfo,
                        arc(r, h, result) || arj(r, h, result) || zoo(r, h, result) || lzx(r, h, result) || dms(r, h, result) || diskDoubler(r, h, result) ||
                        stuffIt(r, h, result) || stuffItX(h, result);
     if (!found || !r.active()) return false;
+    if (!result.wrapper) {
+        return NFDArchive::addArchive(pInfo, result.record, result.version, result.info, result.name);
+    }
+
     NFD_Binary::SCAN_STRUCT scan = {};
-    if (!result.wrapper) pInfo->basic_info.id.fileType = XBinary::FT_ARCHIVE;
     scan.id = pInfo->basic_info.id;
     scan.parentId = pInfo->basic_info.parentId;
     scan.type = XScanEngine::RECORD_TYPE_FORMAT;
@@ -601,7 +586,6 @@ bool NFDLegacy::detect(QIODevice *pDevice, NFD_Binary::BINARYINFO_STRUCT *pInfo,
     scan.sName = result.name;
     scan.sVersion = result.version;
     scan.sInfo = result.info;
-    if (result.wrapper) pInfo->basic_info.mapResultFormats.insert(scan.name, scan);
-    else pInfo->basic_info.mapResultArchives.insert(scan.name, scan);
+    pInfo->basic_info.mapResultFormats.insert(scan.name, scan);
     return true;
 }

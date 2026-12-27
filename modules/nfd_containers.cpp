@@ -1,4 +1,5 @@
 #include "nfd_containers.h"
+#include "nfd_archive_p.h"
 
 #include <QXmlStreamReader>
 #include <cstring>
@@ -14,12 +15,8 @@ const quint32 kMaxRecords = 4096;
 
 class Reader {
 public:
-    Reader(QIODevice *device, XBinary::PDSTRUCT *pd) : d(device), p(pd), saved(device->pos()), size(quint64(device->size()))
+    Reader(QIODevice *device, XBinary::PDSTRUCT *pd) : d(device), p(pd), position(device), size(quint64(device->size()))
     {
-    }
-    ~Reader()
-    {
-        if (saved >= 0) d->seek(saved);
     }
     bool active() const
     {
@@ -52,7 +49,7 @@ public:
     }
     QIODevice *d;
     XBinary::PDSTRUCT *p;
-    qint64 saved;
+    NFDArchive::DevicePosition position;
     quint64 size, used = 0, stringWork = kReadBudget;
     quint32 reads = 0;
 };
@@ -607,16 +604,19 @@ bool NFDContainers::detect(QIODevice *pDevice, NFD_Binary::BINARYINFO_STRUCT *pB
                  git(reader, h, result);
     if (!found || !reader.active()) return false;
     NFD_Binary::BASIC_INFO &basic = pBinaryInfo->basic_info;
-    basic.id.fileType = result.database ? XBinary::FT_BINARY : XBinary::FT_ARCHIVE;
+    if (!result.database) {
+        return NFDArchive::addArchive(pBinaryInfo, result.key, result.version, result.info, result.name);
+    }
+
+    basic.id.fileType = XBinary::FT_BINARY;
     NFD_Binary::SCAN_STRUCT record = {};
     record.id = basic.id;
     record.parentId = basic.parentId;
-    record.type = result.database ? XScanEngine::RECORD_TYPE_DATABASE : XScanEngine::RECORD_TYPE_FORMAT;
+    record.type = XScanEngine::RECORD_TYPE_DATABASE;
     record.name = result.key;
     record.sName = result.name;
     record.sVersion = result.version;
     record.sInfo = result.info;
-    if (result.database) basic.mapResultDatabases.insert(result.key, record);
-    else basic.mapResultArchives.insert(result.key, record);
+    basic.mapResultDatabases.insert(result.key, record);
     return true;
 }

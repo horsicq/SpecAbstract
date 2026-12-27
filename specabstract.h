@@ -35,7 +35,6 @@
 #include "modules/nfd_elf.h"
 #include "modules/nfd_com.h"
 #include "modules/nfd_msdos.h"
-// Newly delegated NFD modules
 #include "modules/nfd_javaclass.h"
 #include "modules/nfd_le.h"
 #include "modules/nfd_lx.h"
@@ -54,12 +53,12 @@ class SpecAbstract : public XScanEngine {
 public:
     explicit SpecAbstract(QObject *pParent = nullptr);
 
-    virtual QString getEngineName();
-    virtual SCANENGINETYPE getEngineType();
+    QString getEngineName() override;
+    SCANENGINETYPE getEngineType() override;
 
 protected:
-    virtual void _processDetect(XScanEngine::SCANID *pScanID, XScanEngine::SCAN_RESULT *pScanResult, QIODevice *pDevice, const XScanEngine::SCANID &parentId,
-                                XBinary::FT fileType, XScanEngine::SCAN_OPTIONS *pScanOptions, bool bAddUnknown, XBinary::PDSTRUCT *pPdStruct);
+    void _processDetect(XScanEngine::SCANID *pScanID, XScanEngine::SCAN_RESULT *pScanResult, QIODevice *pDevice, const XScanEngine::SCANID &parentId,
+                        XBinary::FT fileType, XScanEngine::SCAN_OPTIONS *pScanOptions, bool bAddUnknown, XBinary::PDSTRUCT *pPdStruct) override;
 };
 
 #endif  // SPECABSTRACT_H

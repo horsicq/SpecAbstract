@@ -19,7 +19,7 @@
  * SOFTWARE.
  */
 #include "nfd_apk.h"
-#include "../specabstract.h"
+#include "nfd_zip.h"
 
 // APK file-based signature records (migrated from SpecAbstract/signatures.cpp)
 static NFD_Binary::STRING_RECORD g_APK_file_records[] = {

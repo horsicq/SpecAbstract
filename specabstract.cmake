@@ -6,12 +6,15 @@ if (NOT DEFINED XSCANENGINE_SOURCES)
     set(SPECABSTRACT_SOURCES ${SPECABSTRACT_SOURCES} ${XSCANENGINE_SOURCES})
 endif()
 
-# TODO Check includes
 set(SPECABSTRACT_SOURCES
     ${SPECABSTRACT_SOURCES}
     ${CMAKE_CURRENT_LIST_DIR}/specabstract.cpp
     ${CMAKE_CURRENT_LIST_DIR}/specabstract.h
     ${CMAKE_CURRENT_LIST_DIR}/modules/nfd_binary.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/modules/nfd_binary_scan.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/modules/nfd_binary_records.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/modules/nfd_binary_results.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/modules/nfd_binary_versions.cpp
     ${CMAKE_CURRENT_LIST_DIR}/modules/nfd_binary.h
     ${CMAKE_CURRENT_LIST_DIR}/modules/nfd_compression.cpp
     ${CMAKE_CURRENT_LIST_DIR}/modules/nfd_compression.h
@@ -24,6 +27,12 @@ set(SPECABSTRACT_SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/modules/nfd_msdos.cpp
     ${CMAKE_CURRENT_LIST_DIR}/modules/nfd_msdos.h
     ${CMAKE_CURRENT_LIST_DIR}/modules/nfd_pe.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/modules/nfd_pe_records.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/modules/nfd_pe_compilers.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/modules/nfd_pe_protection.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/modules/nfd_pe_cryptors.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/modules/nfd_pe_installers.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/modules/nfd_pe_tools.cpp
     ${CMAKE_CURRENT_LIST_DIR}/modules/nfd_pe.h
     ${CMAKE_CURRENT_LIST_DIR}/modules/nfd_elf.cpp
     ${CMAKE_CURRENT_LIST_DIR}/modules/nfd_elf.h
@@ -35,6 +44,7 @@ set(SPECABSTRACT_SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/modules/nfd_jar.h
     ${CMAKE_CURRENT_LIST_DIR}/modules/nfd_archive.cpp
     ${CMAKE_CURRENT_LIST_DIR}/modules/nfd_archive.h
+    ${CMAKE_CURRENT_LIST_DIR}/modules/nfd_archive_p.h
     ${CMAKE_CURRENT_LIST_DIR}/modules/nfd_npm.cpp
     ${CMAKE_CURRENT_LIST_DIR}/modules/nfd_npm.h
     ${CMAKE_CURRENT_LIST_DIR}/modules/nfd_machofat.cpp

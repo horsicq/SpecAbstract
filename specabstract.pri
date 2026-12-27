@@ -17,6 +17,7 @@ HEADERS += \
     $$PWD/modules/nfd_zip.h \
     $$PWD/modules/nfd_jar.h \
     $$PWD/modules/nfd_archive.h \
+    $$PWD/modules/nfd_archive_p.h \
     $$PWD/modules/nfd_npm.h \
     $$PWD/modules/nfd_machofat.h \
     $$PWD/modules/nfd_dotnet.h \
@@ -40,15 +41,24 @@ HEADERS += \
     $$PWD/modules/nfd_javaclass.h
 
 SOURCES += \
-    $$PWD/signatures.cpp \
     $$PWD/specabstract.cpp \
     $$PWD/modules/nfd_binary.cpp \
+    $$PWD/modules/nfd_binary_scan.cpp \
+    $$PWD/modules/nfd_binary_records.cpp \
+    $$PWD/modules/nfd_binary_results.cpp \
+    $$PWD/modules/nfd_binary_versions.cpp \
     $$PWD/modules/nfd_compression.cpp \
     $$PWD/modules/nfd_containers.cpp \
     $$PWD/modules/nfd_legacy.cpp \
     $$PWD/modules/nfd_archiveheaders.cpp \
     $$PWD/modules/nfd_msdos.cpp \
     $$PWD/modules/nfd_pe.cpp \
+    $$PWD/modules/nfd_pe_records.cpp \
+    $$PWD/modules/nfd_pe_compilers.cpp \
+    $$PWD/modules/nfd_pe_protection.cpp \
+    $$PWD/modules/nfd_pe_cryptors.cpp \
+    $$PWD/modules/nfd_pe_installers.cpp \
+    $$PWD/modules/nfd_pe_tools.cpp \
     $$PWD/modules/nfd_elf.cpp \
     $$PWD/modules/nfd_mach.cpp \
     $$PWD/modules/nfd_zip.cpp \

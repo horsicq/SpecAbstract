@@ -1,11 +1,11 @@
 /* SPDX-License-Identifier: MIT */
 #include "nfd_compression.h"
+#include "nfd_archive_p.h"
 
 #include "xancientdecoder.h"
 #include "xlzmadecoder.h"
 
 #include <QBuffer>
-#include <QtEndian>
 
 namespace {
 const qint64 MAX_PACKED = 4 * 1024 * 1024;
@@ -28,15 +28,6 @@ protected:
 private:
     qint64 m_count = 0;
 };
-
-bool add(NFD_Binary::BINARYINFO_STRUCT *info, XScanEngine::RECORD_NAME name, const QString &customName, const QString &detail)
-{
-    info->basic_info.id.fileType = XBinary::FT_ARCHIVE;
-    NFD_Binary::SCANS_STRUCT record = NFD_Binary::getScansStruct(0, XBinary::FT_ARCHIVE, XScanEngine::RECORD_TYPE_FORMAT, name, QString(), detail, 0);
-    record.sName = customName;
-    info->basic_info.mapResultArchives.insert(name, NFD_Binary::scansToScan(&info->basic_info, &record));
-    return true;
-}
 
 // Reads the PowerPacker stream backwards, advancing the shared cursor/bit pair.
 struct BitReader {
@@ -116,8 +107,8 @@ bool powerPacker(const QByteArray &data, NFD_Binary::BINARYINFO_STRUCT *info, XB
     }
     // Only alignment bits may precede the consumed stream.
     if ((cursor - (headerSize - 1)) * 8 - bit > 31 || !XBinary::isPdStructNotCanceled(pd)) return false;
-    return add(info, XScanEngine::RECORD_NAME_UNKNOWN, isPPLS ? "PowerPacker (PPLS)" : "PowerPacker (PP20)",
-               QString("bitstream structure verified, %1 bytes unpacked").arg(outputSize));
+    return NFDArchive::addArchive(info, XScanEngine::RECORD_NAME_UNKNOWN, QString(), QString("bitstream structure verified, %1 bytes unpacked").arg(outputSize),
+                                  isPPLS ? "PowerPacker (PPLS)" : "PowerPacker (PP20)");
 }
 
 bool ancient(const QByteArray &data, NFD_Binary::BINARYINFO_STRUCT *info, XBinary::PDSTRUCT *pd)
@@ -140,7 +131,7 @@ bool ancient(const QByteArray &data, NFD_Binary::BINARYINFO_STRUCT *info, XBinar
     const QString name = rnc ? "RNC" : type == XAncientDecoder::TYPE_TPWM ? "TPWM" : type == XAncientDecoder::TYPE_UNIX_PACK ? "pack" : "Freeze";
     QString detail = description.method + QString(", decoded stream verified, %1 bytes unpacked").arg(raw.size());
     if (trailingSize) detail += QString(", %1 trailing bytes permitted as pack padding").arg(trailingSize);
-    return add(info, XScanEngine::RECORD_NAME_UNKNOWN, name, detail);
+    return NFDArchive::addArchive(info, XScanEngine::RECORD_NAME_UNKNOWN, QString(), detail, name);
 }
 
 bool lzma(const QByteArray &data, NFD_Binary::BINARYINFO_STRUCT *info, XBinary::PDSTRUCT *pd)
@@ -174,8 +165,8 @@ bool lzma(const QByteArray &data, NFD_Binary::BINARYINFO_STRUCT *info, XBinary::
     if (!XLZMADecoder::decompress(&state, properties, pd) || state.nCountInput != input.size() || state.nCountOutput < 0 || state.nCountOutput > MAX_OUTPUT ||
         !XBinary::isPdStructNotCanceled(pd))
         return false;
-    return add(info, XScanEngine::RECORD_NAME_LZMA, "LZMA",
-               QString("LZMA-alone stream verified, %1 bytes unpacked, %2-byte dictionary").arg(state.nCountOutput).arg(dictionary));
+    return NFDArchive::addArchive(info, XScanEngine::RECORD_NAME_LZMA, QString(),
+                                  QString("LZMA-alone stream verified, %1 bytes unpacked, %2-byte dictionary").arg(state.nCountOutput).arg(dictionary), "LZMA");
 }
 }  // namespace
 
@@ -185,7 +176,7 @@ bool NFDCompression::detect(QIODevice *pDevice, NFD_Binary::BINARYINFO_STRUCT *p
     XBinary binary(pDevice);
     const qint64 size = binary.getSize();
     if (size < 12 || size > MAX_PACKED) return false;
-    const qint64 saved = pDevice->pos();
+    const NFDArchive::DevicePosition position(pDevice);
     const QByteArray header = binary.read_array(0, qMin(size, static_cast<qint64>(14)));
     bool found = false;
     if (header.size() >= 12) {
@@ -204,6 +195,5 @@ bool NFDCompression::detect(QIODevice *pDevice, NFD_Binary::BINARYINFO_STRUCT *p
             }
         }
     }
-    if (saved >= 0) pDevice->seek(saved);
     return found;
 }

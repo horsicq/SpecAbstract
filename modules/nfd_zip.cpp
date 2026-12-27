@@ -19,8 +19,7 @@
  * SOFTWARE.
  */
 #include "nfd_zip.h"
-
-#include <QtEndian>
+#include "nfd_archive_p.h"
 
 NFD_ZIP::NFD_ZIP(XZip *pZip, XBinary::FILEPART filePart, const OPTIONS &scanOptions, XBinary::PDSTRUCT *pPdStruct) : ZIP_Script(pZip, filePart, scanOptions, pPdStruct)
 {
@@ -127,15 +126,8 @@ void NFD_ZIP::handle_Container(BASIC_INFO *pBasicInfo, const QList<XArchive::REC
 }
 
 namespace {
-quint16 u16(const QByteArray &data, int offset)
-{
-    return qFromLittleEndian<quint16>(reinterpret_cast<const uchar *>(data.constData() + offset));
-}
-
-quint32 u32(const QByteArray &data, int offset)
-{
-    return qFromLittleEndian<quint32>(reinterpret_cast<const uchar *>(data.constData() + offset));
-}
+using NFDArchive::le16;
+using NFDArchive::le32;
 
 bool checkContainerHeader(XBinary &binary, qint64 size, BASIC_INFO *pBasicInfo, XBinary::PDSTRUCT *pPdStruct)
 {
@@ -143,15 +135,15 @@ bool checkContainerHeader(XBinary &binary, qint64 size, BASIC_INFO *pBasicInfo, 
     const QByteArray tail = binary.read_array(tailOffset, size - tailOffset);
     int end = tail.lastIndexOf(QByteArray("PK\x05\x06", 4));
     while (end >= 0) {
-        if (tail.size() - end >= 22 && u16(tail, end + 20) == tail.size() - end - 22) break;
+        if (tail.size() - end >= 22 && le16(tail, end + 20) == tail.size() - end - 22) break;
         if (!end) return false;
         end = tail.lastIndexOf(QByteArray("PK\x05\x06", 4), end - 1);
     }
-    if (end < 0 || u16(tail, end + 4) || u16(tail, end + 6)) return false;
-    const quint16 count = u16(tail, end + 10);
-    if (count > 20000 || u16(tail, end + 8) != count) return false;
-    const qint64 directorySize = u32(tail, end + 12);
-    const qint64 directoryOffset = u32(tail, end + 16);
+    if (end < 0 || le16(tail, end + 4) || le16(tail, end + 6)) return false;
+    const quint16 count = le16(tail, end + 10);
+    if (count > 20000 || le16(tail, end + 8) != count) return false;
+    const qint64 directorySize = le32(tail, end + 12);
+    const qint64 directoryOffset = le32(tail, end + 16);
     const qint64 endOffset = tailOffset + end;
     // This fallback validates an ordinary single-disk central directory.
     // ZIP64 local size placeholders are allowed; ZIP64 EOCD is not inferred.
@@ -162,24 +154,24 @@ bool checkContainerHeader(XBinary &binary, qint64 size, BASIC_INFO *pBasicInfo, 
     QList<XArchive::RECORD> records;
     int cursor = 0;
     for (quint32 i = 0; i < count; ++i) {
-        if (!XBinary::isPdStructNotCanceled(pPdStruct) || directory.size() - cursor < 46 || u32(directory, cursor) != 0x02014b50) return false;
-        const int nameSize = u16(directory, cursor + 28);
-        const int recordSize = 46 + nameSize + u16(directory, cursor + 30) + u16(directory, cursor + 32);
-        if (recordSize > directory.size() - cursor || u16(directory, cursor + 34)) return false;
-        const qint64 localOffset = u32(directory, cursor + 42);
-        const qint64 packedSize = u32(directory, cursor + 20);
+        if (!XBinary::isPdStructNotCanceled(pPdStruct) || directory.size() - cursor < 46 || le32(directory, cursor) != 0x02014b50) return false;
+        const int nameSize = le16(directory, cursor + 28);
+        const int recordSize = 46 + nameSize + le16(directory, cursor + 30) + le16(directory, cursor + 32);
+        if (recordSize > directory.size() - cursor || le16(directory, cursor + 34)) return false;
+        const qint64 localOffset = le32(directory, cursor + 42);
+        const qint64 packedSize = le32(directory, cursor + 20);
         if (localOffset > directoryOffset || directoryOffset - localOffset < 30 || packedSize == Q_INT64_C(0xffffffff)) return false;
         const QByteArray local = binary.read_array(localOffset, 30);
-        if (local.size() != 30 || u32(local, 0) != 0x04034b50 || u16(local, 8) != u16(directory, cursor + 10) || u16(local, 26) != nameSize) return false;
-        const qint64 dataOffset = localOffset + 30 + nameSize + u16(local, 28);
+        if (local.size() != 30 || le32(local, 0) != 0x04034b50 || le16(local, 8) != le16(directory, cursor + 10) || le16(local, 26) != nameSize) return false;
+        const qint64 dataOffset = localOffset + 30 + nameSize + le16(local, 28);
         if (dataOffset > directoryOffset || packedSize > directoryOffset - dataOffset ||
             binary.read_array(localOffset + 30, nameSize) != directory.mid(cursor + 46, nameSize))
             return false;
         // Data-descriptor fixtures can disagree with local flags/CRC. Such
         // damage does not change the format of their complete ZIP headers.
         XArchive::RECORD record = {};
-        record.mapProperties.insert(XBinary::FPART_PROP_VERSIONNEEDED, static_cast<quint32>(u16(directory, cursor + 6)));
-        record.mapProperties.insert(XBinary::FPART_PROP_ENCRYPTED, (u16(directory, cursor + 8) & 1) != 0 || u16(directory, cursor + 10) == 99);
+        record.mapProperties.insert(XBinary::FPART_PROP_VERSIONNEEDED, static_cast<quint32>(le16(directory, cursor + 6)));
+        record.mapProperties.insert(XBinary::FPART_PROP_ENCRYPTED, (le16(directory, cursor + 8) & 1) != 0 || le16(directory, cursor + 10) == 99);
         records.append(record);
         cursor += recordSize;
     }
@@ -198,10 +190,8 @@ bool NFD_ZIP::handle_ContainerHeader(QIODevice *pDevice, BASIC_INFO *pBasicInfo,
     XBinary binary(pDevice);
     const qint64 size = binary.getSize();
     if (size < 22) return false;
-    const qint64 saved = pDevice->pos();
-    const bool found = checkContainerHeader(binary, size, pBasicInfo, pPdStruct);
-    if (saved >= 0) pDevice->seek(saved);
-    return found;
+    const NFDArchive::DevicePosition position(pDevice);
+    return checkContainerHeader(binary, size, pBasicInfo, pPdStruct);
 }
 
 void NFD_ZIP::handle_Microsoftoffice(QIODevice *pDevice, XScanEngine::SCAN_OPTIONS *pOptions, ZIPINFO_STRUCT *pZipInfo, XBinary::PDSTRUCT *pPdStruct)
