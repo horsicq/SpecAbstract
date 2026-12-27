@@ -52,3 +52,13 @@ also accept `--corpus /path/to/ARC3` for additional samples.
 python3 tests/archive_detection/test_cli.py --exe /path/to/nfdc --output build/archives.json
 python3 tests/archive_detection/test_zip.py --exe /path/to/nfdc --output build/zip.json
 ```
+
+Managed tool detections use evidence from the CLI metadata tables. Declaring
+an attribute class does not apply the attribute. An entry-point marker must
+identify the method selected by the CLI header. The managed tests generate
+small x86 and x64 assemblies with a local .NET SDK, scan them as data, and
+check both positive and negative cases. The binaries are never run.
+
+```sh
+python3 tests/managed/test_managed.py --exe /path/to/nfdc --output build/managed.json
+```

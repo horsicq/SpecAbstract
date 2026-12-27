@@ -75,7 +75,8 @@ void removeParentMatches(QList<XScanEngine::SCANSTRUCT> &records, const XScanEng
     if (parent.sUuid.isEmpty() || (parent.fileType != XBinary::FT_PE32 && parent.fileType != XBinary::FT_PE64)) return;
 
     const auto alreadyReported = [&](const XScanEngine::SCANSTRUCT &record) {
-        if (record.type != XScanEngine::RECORD_TYPE_NETOBFUSCATOR && record.type != XScanEngine::RECORD_TYPE_NETCOMPRESSOR) return false;
+        if (record.type != XScanEngine::RECORD_TYPE_NETOBFUSCATOR && record.type != XScanEngine::RECORD_TYPE_NETCOMPRESSOR &&
+            !(record.type == XScanEngine::RECORD_TYPE_PACKER && record.name == XScanEngine::RECORD_NAME_NSPACK)) return false;
         for (const auto &candidate : previous) {
             if (candidate.id.sUuid != parent.sUuid || candidate.type != record.type) continue;
             if (candidate.name == record.name) return true;

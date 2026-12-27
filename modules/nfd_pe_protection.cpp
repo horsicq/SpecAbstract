@@ -2559,14 +2559,14 @@ void NFD_PE::handle_UnknownProtection(QIODevice *pDevice, XScanEngine::SCAN_OPTI
                 }
             }
 
-            if (pe.isPacked(pe.getBinaryStatus(XBinary::BSTATUS_ENTROPY, 0, -1, pPdStruct))) {
-                bHighEntropy = true;
-            } else if (nNumberOfSections > 0) {
-                double dEntropy =
-                    pe.getBinaryStatus(XBinary::BSTATUS_ENTROPY, pPEInfo->listSectionRecords.at(0).nOffset, pPEInfo->listSectionRecords.at(0).nSize, pPdStruct);
-
-                if (pe.isPacked(dEntropy)) {
-                    bHighEntropyFirstSection = true;
+            // Managed resources often have high entropy. Require independent
+            // structural evidence before evaluating entropy on a CLI image.
+            if (!pPEInfo->cliInfo.bValid || bLastSectionEntryPoint || bEmptyFirstSection) {
+                if (pe.isPacked(pe.getBinaryStatus(XBinary::BSTATUS_ENTROPY, 0, -1, pPdStruct))) {
+                    bHighEntropy = true;
+                } else if (nNumberOfSections > 0) {
+                    const auto &first = pPEInfo->listSectionRecords.first();
+                    bHighEntropyFirstSection = pe.isPacked(pe.getBinaryStatus(XBinary::BSTATUS_ENTROPY, first.nOffset, first.nSize, pPdStruct));
                 }
             }
 

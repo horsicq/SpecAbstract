@@ -44,6 +44,9 @@ public:
     static NFD_Binary::STRING_RECORD *getDotUnicodeStringsRecords();
     static qint32 getDotUnicodeStringsRecordsSize();
 
+    // Shared by the PE and CLI passes before promoting metadata candidates.
+    static void confirmMetadata(QIODevice *device, XCLIAssembly::CLI_INFO &cli, NFD_Binary::BASIC_INFO &info, XBinary::PDSTRUCT *progress);
+
     // Main .NET / CLI assembly analysis function
     static DOTNETINFO_STRUCT getInfo(QIODevice *pDevice, XScanEngine::SCANID parentId, XScanEngine::SCAN_OPTIONS *pOptions, qint64 nOffset, XBinary::PDSTRUCT *pPdStruct);
 

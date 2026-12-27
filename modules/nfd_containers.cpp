@@ -463,7 +463,9 @@ bool ar(Reader &r, const QByteArray &h, Result &out)
         }
         ++count;
     }
-    if (!count || off != r.size) return false;
+    // The global header alone is a valid empty archive. Large archives can
+    // exceed the inspection limit, but a partial member header is invalid.
+    if (off != r.size && (count != kMaxRecords || !r.range(off, 60))) return false;
     if (deb && control && data) out = {QStringLiteral("Debian package"), QStringLiteral("2.0"), QStringLiteral("ar container"), XScanEngine::RECORD_NAME_DEB};
     else out = {QStringLiteral("ar"), QString(), QStringLiteral("Unix archive"), XScanEngine::RECORD_NAME_AR};
     return true;
@@ -516,33 +518,50 @@ bool rpm(Reader &r, const QByteArray &h, Result &out)
     return true;
 }
 
-bool git(Reader &r, const QByteArray &h, Result &out)
+bool gitObject(const QByteArray &decoded, Result &out)
 {
-    if (r.size < 8 || r.size > 65536 || h.size() < 2) return false;
-    quint16 z = u16(h, 0, true);
+    int zero = decoded.indexOf('\0'), space = decoded.indexOf(' ');
+    if (space <= 0 || zero <= space + 1 || zero > 64) return false;
+    QByteArray kind = decoded.left(space);
+    if (kind != "blob" && kind != "tree" && kind != "commit" && kind != "tag") return false;
+    quint64 length = 0;
+    if (!asciiNumber(decoded, space + 1, zero - space - 1, 10, &length) || length != quint64(decoded.size() - zero - 1) || (zero > space + 2 && decoded.at(space + 1) == '0'))
+        return false;
+    out = {QStringLiteral("Git loose object"), QString(), QString::fromLatin1(kind) + QStringLiteral("; %1 payload bytes").arg(length)};
+    return true;
+}
+
+bool zlibStream(Reader &r, const QByteArray &h, const NFD_Binary::BASIC_INFO &info, Result &out)
+{
+    const quint64 limit = 65536;
+    if (r.size < 8 || h.size() < 2) return false;
+    const quint16 z = u16(h, 0, true);
     if ((quint8(h.at(0)) & 15) != 8 || (quint8(h.at(0)) >> 4) > 7 || z % 31 || (quint8(h.at(1)) & 32)) return false;
-    QByteArray compressed = r.read(0, r.size), decoded(65536, '\0');
-    if (quint64(compressed.size()) != r.size || !r.active()) return false;
+    const auto hint = info.mapHeaderDetects.constFind(XScanEngine::RECORD_NAME_ZLIB);
+    if (hint == info.mapHeaderDetects.constEnd() && r.size > limit) return false;
+
+    // Share the Git probe's bounded inflate. A two-byte zlib header can also
+    // be ordinary text (for example "x^"). Verify small streams through the
+    // checksum and require decoding progress up to a buffer limit for larger ones.
+    const quint64 inputSize = qMin(r.size, limit);
+    QByteArray compressed = r.read(0, inputSize), decoded(int(limit), '\0');
+    if (quint64(compressed.size()) != inputSize || !r.active()) return false;
     z_stream stream = {};
     stream.next_in = reinterpret_cast<Bytef *>(compressed.data());
     stream.avail_in = uInt(compressed.size());
     stream.next_out = reinterpret_cast<Bytef *>(decoded.data());
     stream.avail_out = uInt(decoded.size());
     if (inflateInit(&stream) != Z_OK) return false;
-    int status = inflate(&stream, Z_FINISH);
-    bool complete = status == Z_STREAM_END && stream.total_in == r.size && stream.total_out <= 65536;
-    int size = int(stream.total_out);
+    const int status = inflate(&stream, Z_FINISH);
+    const bool complete = status == Z_STREAM_END && stream.total_in == r.size;
+    const bool prefix = status == Z_BUF_ERROR && stream.total_out &&
+                        ((!stream.avail_in && r.size > limit) || (!stream.avail_out && r.size - stream.total_in >= 4));
+    decoded.resize(int(stream.total_out));
     inflateEnd(&stream);
-    if (!complete || !r.active()) return false;
-    decoded.resize(size);
-    int zero = decoded.indexOf('\0'), space = decoded.indexOf(' ');
-    if (space <= 0 || zero <= space + 1 || zero > 64) return false;
-    QByteArray kind = decoded.left(space);
-    if (kind != "blob" && kind != "tree" && kind != "commit" && kind != "tag") return false;
-    quint64 length = 0;
-    if (!asciiNumber(decoded, space + 1, zero - space - 1, 10, &length) || length != quint64(size - zero - 1) || (zero > space + 2 && decoded.at(space + 1) == '0'))
-        return false;
-    out = {QStringLiteral("Git loose object"), QString(), QString::fromLatin1(kind) + QStringLiteral("; %1 payload bytes").arg(length)};
+    if (!r.active() || (!complete && !prefix)) return false;
+    if (complete && gitObject(decoded, out)) return true;
+    if (hint == info.mapHeaderDetects.constEnd()) return false;
+    out = {QString(), QString(), hint->sInfo, XScanEngine::RECORD_NAME_ZLIB};
     return true;
 }
 
@@ -601,7 +620,7 @@ bool NFDContainers::detect(QIODevice *pDevice, NFD_Binary::BINARYINFO_STRUCT *pB
     // UDIF data fork that happens to start with a zlib stream.
     bool found = dmg(reader, result) || vhd(reader, result) || vhdx(reader, h, result) || qcow(reader, h, result) || vdi(reader, h, result) || vmdk(reader, h, result) ||
                  cpio(reader, h, result) || ar(reader, h, result) || rpm(reader, h, result) || sqlite(reader, h, result) || wim(reader, h, result) ||
-                 git(reader, h, result);
+                 zlibStream(reader, h, pBinaryInfo->basic_info, result);
     if (!found || !reader.active()) return false;
     NFD_Binary::BASIC_INFO &basic = pBinaryInfo->basic_info;
     if (!result.database) {

@@ -25,6 +25,7 @@
 #include "nfd_containers.h"
 #include "nfd_legacy.h"
 #include "nfd_zip.h"
+#include "xbzip2.h"
 
 NFD_Archive::NFD_Archive(XArchive *pArchive, XBinary::FILEPART filePart, const OPTIONS &scanOptions, XBinary::PDSTRUCT *pPdStruct)
     : Archive_Script(pArchive, filePart, scanOptions, pPdStruct)
@@ -63,8 +64,21 @@ void scanDirectory(QIODevice *device, Info &info, XScanEngine::RECORD_NAME name,
     NFDArchive::storeArchive(info, record);
 }
 
+bool hasLzvnBlock(XBinary &binary, qint64 size)
+{
+    // A bvxn block carries two little-endian lengths. Its LZVN payload
+    // ends in an eight-byte opcode, followed by another block or bvx$.
+    const qint64 payload = binary.read_uint32(8);
+    if (payload < 8 || payload > size - 16 || binary.read_uint32(4) > payload * 136) return false;
+    const qint64 next = 12 + payload;
+    if (binary.read_uint8(next - 8) != 0x06) return false;
+    const QByteArray marker = binary.read_array(next, 4);
+    return marker == "bvx$" || marker == "bvxn" || marker == "bvx-" || marker == "bvx1" || marker == "bvx2";
+}
+
 void scanArchiveHeader(QIODevice *device, XBinary &binary, Info &info, XBinary::PDSTRUCT *progress)
 {
+    if (!XBinary::isPdStructNotCanceled(progress)) return;
     const NFDArchive::DevicePosition position(device);
     // The first eligible header owns the decision, even when validation fails.
     const auto has = [&](XScanEngine::RECORD_NAME name, qint64 minimum) { return info.mapHeaderDetects.contains(name) && info.id.nSize >= minimum; };
@@ -76,20 +90,19 @@ void scanArchiveHeader(QIODevice *device, XBinary &binary, Info &info, XBinary::
         store(XScanEngine::RECORD_NAME_GZIP);
     } else if (has(XScanEngine::RECORD_NAME_XAR, 9)) {
         store(XScanEngine::RECORD_NAME_XAR);
-    } else if (has(XScanEngine::RECORD_NAME_LZFSE, 9)) {
-        store(XScanEngine::RECORD_NAME_LZFSE);
+    } else if (has(XScanEngine::RECORD_NAME_LZFSE, 24)) {
+        if (hasLzvnBlock(binary, info.id.nSize)) store(XScanEngine::RECORD_NAME_LZFSE);
     } else if (has(XScanEngine::RECORD_NAME_CAB, 30)) {
         scanDirectory<XCab>(device, info, XScanEngine::RECORD_NAME_CAB, progress);
     } else if (has(XScanEngine::RECORD_NAME_MACHOFAT, 30)) {
         scanDirectory<XMACHOFat>(device, info, XScanEngine::RECORD_NAME_MACHOFAT, progress);
     } else if (info.mapHeaderDetects.contains(XScanEngine::RECORD_NAME_RAR) && binary.read_array(0, 4) == "RE~^" && info.id.nSize >= 7) {
         scanDirectory<XRar>(device, info, XScanEngine::RECORD_NAME_RAR, progress);
-    } else if (has(XScanEngine::RECORD_NAME_ZLIB, 32)) {
-        store(XScanEngine::RECORD_NAME_ZLIB);
     } else if (has(XScanEngine::RECORD_NAME_XZ, 32)) {
         store(XScanEngine::RECORD_NAME_XZ);
-    } else if (has(XScanEngine::RECORD_NAME_BZIP2, 9)) {
-        store(XScanEngine::RECORD_NAME_BZIP2);
+    } else if (has(XScanEngine::RECORD_NAME_BZIP2, 14)) {
+        const quint8 level = binary.read_uint8(3);
+        if (level >= '1' && level <= '9' && XBZIP2::isValid(device, progress)) store(XScanEngine::RECORD_NAME_BZIP2);
     }
 }
 
@@ -103,7 +116,7 @@ void NFD_Binary::handle_Archives(QIODevice *pDevice, XScanEngine::SCAN_OPTIONS *
     // Check outer containers first. A DMG data fork can itself start with zlib.
     if (NFDContainers::detect(pDevice, pBinaryInfo, pPdStruct) || NFDLegacy::detect(pDevice, pBinaryInfo, pPdStruct) ||
         NFDArchiveHeaders::detect(pDevice, pBinaryInfo, pPdStruct) || NFDCompression::detect(pDevice, pBinaryInfo, pPdStruct)) {
-        // Prefer structured results over earlier header guesses (notably ar and DEB).
+        // Prefer structured results over earlier header guesses.
         for (auto it = info.mapResultArchives.constBegin(); it != info.mapResultArchives.constEnd(); ++it) {
             if (it.key() != XScanEngine::RECORD_NAME_UNKNOWN) info.mapResultFormats.remove(it.key());
         }

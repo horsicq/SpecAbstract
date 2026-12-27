@@ -282,6 +282,7 @@ bool readFormatDetails(XBinary &binary, NFD_Binary::BASIC_INFO &info, XScanEngin
 
 void NFD_Binary::handle_Formats(QIODevice *pDevice, XScanEngine::SCAN_OPTIONS *pOptions, NFD_Binary::BINARYINFO_STRUCT *pBinaryInfo)
 {
+    // The container reader validates ar members and distinguishes Debian packages.
     static const HeaderRule rules[] = {
         {XScanEngine::RECORD_NAME_PDF, 8},
         {XScanEngine::RECORD_NAME_MICROSOFTCOMPOUND, 8},
@@ -300,13 +301,11 @@ void NFD_Binary::handle_Formats(QIODevice *pDevice, XScanEngine::SCAN_OPTIONS *p
         {XScanEngine::RECORD_NAME_FLASHVIDEO, 8},
         {XScanEngine::RECORD_NAME_WAV, 8},
         {XScanEngine::RECORD_NAME_AU, 8},
-        {XScanEngine::RECORD_NAME_DEB, 8},
         {XScanEngine::RECORD_NAME_AVI, 8},
         {XScanEngine::RECORD_NAME_WEBP, 8},
         {XScanEngine::RECORD_NAME_TTF, 8},
         {XScanEngine::RECORD_NAME_ANDROIDARSC, 8},
         {XScanEngine::RECORD_NAME_ANDROIDXML, 8},
-        {XScanEngine::RECORD_NAME_AR, 8},
     };
     XBinary binary(pDevice, pOptions->bIsImage);
     BASIC_INFO &info = pBinaryInfo->basic_info;
@@ -649,15 +648,33 @@ void scanHeaders(NFD_Binary::BASIC_INFO &info, const XScanEngine::SCAN_OPTIONS *
 
 void readHeaderText(XBinary &binary, NFD_Binary::BINARYINFO_STRUCT &result)
 {
-    result.bIsPlainText = binary.isPlainTextType();
-    result.bIsUTF8 = binary.isUTF8TextType();
-    result.unicodeType = binary.getUnicodeType();
+    QByteArray sample = binary.read_array(0, qMin<qint64>(result.basic_info.id.nSize, 0x8000));
+    result.bIsPlainText = binary.isPlainTextType(&sample);
+    sample.truncate(0x2000);
+    result.bIsUTF8 = binary.isUTF8TextType(&sample);
+    sample.truncate(0x1000);
+    result.unicodeType = binary.getUnicodeType(&sample);
 
-    const qint64 size = qMin<qint64>(result.basic_info.id.nSize, 0x1000);
+    const int size = sample.size();
+    const bool utf16Bom = sample.startsWith("\xff\xfe") || sample.startsWith("\xfe\xff");
+    if (result.unicodeType != XBinary::UNICODE_TYPE_NONE && !utf16Bom) {
+        // Unmarked Latin UTF-16 has a consistent high-byte lane. Binary data
+        // with zero padding in both lanes is not sufficient evidence of text.
+        int even = 0, odd = 0;
+        for (int i = 0; i + 1 < size; i += 2) {
+            even += sample.at(i) == 0;
+            odd += sample.at(i + 1) == 0;
+        }
+        if (result.basic_info.id.nSize % 2 || qMin(even, odd) * 4 > qMax(even, odd)) {
+            result.unicodeType = XBinary::UNICODE_TYPE_NONE;
+        } else {
+            result.unicodeType = odd > even ? XBinary::UNICODE_TYPE_LE : XBinary::UNICODE_TYPE_BE;
+        }
+    }
     if (result.unicodeType != XBinary::UNICODE_TYPE_NONE) {
-        result.sHeaderText = binary.read_unicodeString(2, size, result.unicodeType == XBinary::UNICODE_TYPE_BE);
+        result.sHeaderText = binary.read_unicodeString(utf16Bom ? 2 : 0, size, result.unicodeType == XBinary::UNICODE_TYPE_BE);
     } else if (result.bIsUTF8) {
-        result.sHeaderText = binary.read_utf8String(3, size);
+        result.sHeaderText = binary.read_utf8String(sample.startsWith("\xef\xbb\xbf") ? 3 : 0, size);
     } else if (result.bIsPlainText) {
         result.sHeaderText = binary.read_ansiString(0, size);
     } else if (size >= 2 && binary.read_uint8(0) == '#' && binary.read_uint8(1) == '!') {

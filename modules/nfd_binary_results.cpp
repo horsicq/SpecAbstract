@@ -455,7 +455,8 @@ bool NFD_Binary::isProtectionPresent(BASIC_INFO *pBasicInfo, XBinary::PDSTRUCT *
     Q_UNUSED(pPdStruct)
 
     return (pBasicInfo->mapResultPackers.count() || pBasicInfo->mapResultProtectors.count() || pBasicInfo->mapResultSFX.count() ||
-            pBasicInfo->mapResultInstallers.count() || pBasicInfo->mapResultNETObfuscators.count() || pBasicInfo->mapResultDongleProtection.count());
+            pBasicInfo->mapResultInstallers.count() || pBasicInfo->mapResultNETObfuscators.count() || pBasicInfo->mapResultNETCompressors.count() ||
+            pBasicInfo->mapResultDongleProtection.count());
 }
 
 QList<XScanEngine::SCANSTRUCT> NFD_Binary::convert(QList<SCAN_STRUCT> *pListScanStructs)

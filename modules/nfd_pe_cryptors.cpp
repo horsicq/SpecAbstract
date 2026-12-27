@@ -19,6 +19,7 @@
  * SOFTWARE.
  */
 #include "nfd_pe.h"
+#include "nfd_dotnet.h"
 
 void NFD_PE::handle_VisualBasicCryptors(QIODevice *pDevice, XScanEngine::SCAN_OPTIONS *pOptions, NFD_PE::PEINFO_STRUCT *pPEInfo, XBinary::PDSTRUCT *pPdStruct)
 {
@@ -626,7 +627,7 @@ void NFD_PE::handle_NETProtection(QIODevice *pDevice, XScanEngine::SCAN_OPTIONS 
 
     if (pe.isValid(pPdStruct)) {
         if (pPEInfo->bIsNetPresent) {
-            // .NET
+            NFD_DOTNET::confirmMetadata(pDevice, pPEInfo->cliInfo, pPEInfo->basic_info, pPdStruct);
             // Enigma
             if (pe.checkOffsetSize(pPEInfo->osCodeSection) && (pPEInfo->basic_info.scanOptions.bIsDeepScan))  // TODO
             {
@@ -851,9 +852,6 @@ void NFD_PE::handle_NETProtection(QIODevice *pDevice, XScanEngine::SCAN_OPTIONS 
             // CodeVeil
             if (pPEInfo->basic_info.mapDotAnsiStringsDetects.contains(XScanEngine::RECORD_NAME_CODEVEIL)) {
                 _SCANS_STRUCT ss = pPEInfo->basic_info.mapDotAnsiStringsDetects.value(XScanEngine::RECORD_NAME_CODEVEIL);
-                pPEInfo->basic_info.mapResultNETObfuscators.insert(ss.name, NFD_Binary::scansToScan(&(pPEInfo->basic_info), &ss));
-            } else if (pPEInfo->basic_info.mapDotUnicodeStringsDetects.contains(XScanEngine::RECORD_NAME_CODEVEIL)) {
-                _SCANS_STRUCT ss = pPEInfo->basic_info.mapDotUnicodeStringsDetects.value(XScanEngine::RECORD_NAME_CODEVEIL);
                 pPEInfo->basic_info.mapResultNETObfuscators.insert(ss.name, NFD_Binary::scansToScan(&(pPEInfo->basic_info), &ss));
             }
             // CodeWall

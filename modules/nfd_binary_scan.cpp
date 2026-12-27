@@ -24,6 +24,8 @@
 #include "xpe.h"
 #include "xarchive.h"
 
+#include <QHashFunctions>
+#include <QRegularExpression>
 #include <QVector>
 #include <algorithm>
 
@@ -77,11 +79,12 @@ struct ScanContext {
     }
 };
 
-// A stable sort keeps matching rows in table order, including duplicates and
-// collisions. Store the index contiguously to avoid allocating a list per key.
+using StringHash = decltype(qHash(QString()));
+
+// Hashes narrow the search. Check the full text and keep equal rows in table order.
 class StringRecordIndex {
     struct Entry {
-        quint32 crc;
+        StringHash hash;
         const NFD_Binary::STRING_RECORD *record;
     };
 
@@ -93,22 +96,22 @@ public:
 
     void add(const NFD_Binary::STRING_RECORD &record)
     {
-        m_entries.append(Entry{XBinary::getStringCustomCRC32(record.pszString), &record});
+        m_entries.append(Entry{qHash(QString::fromUtf8(record.pszString)), &record});
     }
 
     void sort()
     {
-        std::stable_sort(m_entries.begin(), m_entries.end(), [](const Entry &a, const Entry &b) { return a.crc < b.crc; });
+        std::stable_sort(m_entries.begin(), m_entries.end(), [](const Entry &a, const Entry &b) { return a.hash < b.hash; });
     }
 
-    void match(quint32 nCRC, const ScanContext &scan, XBinary::PDSTRUCT *pPdStruct = nullptr) const
+    void match(const QString &value, StringHash hash, const ScanContext &scan, XBinary::PDSTRUCT *pPdStruct) const
     {
-        auto it = std::lower_bound(m_entries.cbegin(), m_entries.cend(), nCRC, [](const Entry &entry, quint32 crc) { return entry.crc < crc; });
-        for (; it != m_entries.cend() && it->crc == nCRC; ++it) {
+        auto it = std::lower_bound(m_entries.cbegin(), m_entries.cend(), hash, [](const Entry &entry, StringHash key) { return entry.hash < key; });
+        for (; it != m_entries.cend() && it->hash == hash; ++it) {
             if (pPdStruct && !XBinary::isPdStructNotCanceled(pPdStruct)) break;
             const auto &record = *it->record;
-            if (scan.accepts(record.basicInfo)) {
-                scan.recordMatch(record.basicInfo, record.pszString);
+            if (scan.accepts(record.basicInfo) && value == QString::fromUtf8(record.pszString)) {
+                scan.recordMatch(record.basicInfo, value);
             }
         }
     }
@@ -117,15 +120,34 @@ private:
     QVector<Entry> m_entries;
 };
 
+// Without per-phase progress, match each input as it is read instead of storing its hash.
+template <typename GetString>
+void scanStrings(const ScanContext &scan, const NFD_Binary::STRING_RECORD *records, qint32 count, qint32 inputs, GetString getString, XBinary::PDSTRUCT *progress)
+{
+    if (inputs <= 0 || count <= 0 || !XBinary::isPdStructNotCanceled(progress)) return;
+
+    StringRecordIndex index(count);
+    for (qint32 i = 0; i < count; ++i) {
+        if (progress && !XBinary::isPdStructNotCanceled(progress)) return;
+        index.add(records[i]);
+    }
+    index.sort();
+    for (qint32 i = 0; i < inputs; ++i) {
+        if (progress && !XBinary::isPdStructNotCanceled(progress)) return;
+        const QString &value = getString(i);
+        index.match(value, qHash(value), scan, progress);
+    }
+}
+
 template <typename Callback>
 bool forEachWithProgress(qint32 nCount, XBinary::PDSTRUCT *pPdStruct, const XBinary::PDSTRUCTLIFETIME &lifetime, Callback process)
 {
     const qint32 nIndex = XBinary::reservePdStructRecord(pPdStruct, nCount);
     for (qint32 i = 0; (i < nCount) && XBinary::isPdStructNotCanceled(pPdStruct); ++i) {
         process(i);
-        if (pPdStruct && !XBinary::setPdStructCurrentIncrementChecked(pPdStruct, nIndex, lifetime)) return false;
+        if (!XBinary::setPdStructCurrentIncrementChecked(pPdStruct, nIndex, lifetime)) return false;
     }
-    return !pPdStruct || XBinary::setPdStructFinishedChecked(pPdStruct, nIndex, lifetime);
+    return XBinary::setPdStructFinishedChecked(pPdStruct, nIndex, lifetime);
 }
 
 }  // namespace
@@ -245,18 +267,32 @@ void NFD_Binary::stringScan(QMap<XScanEngine::RECORD_NAME, SCANS_STRUCT> *pMapRe
     const ScanContext scan = {pMapRecords, pBasicInfo, fileType1, fileType2, detectType, "STRING"};
     const qint32 nStrings = pListStrings->count();
     const qint32 nCount = nRecordsSize / static_cast<qint32>(sizeof(STRING_RECORD));
-    QList<quint32> listStringCRC;
-    StringRecordIndex index(nCount);
+    if (!pPdStruct) {
+        scanStrings(scan, pRecords, nCount, nStrings, [&](qint32 i) -> const QString & { return pListStrings->at(i); }, nullptr);
+        return;
+    }
 
     // Cancellation finishes all three progress records. A callback that destroys
     // the progress owner must instead stop the scan before the next record.
     const auto lifetime = XBinary::retainPdStructLifetime(pPdStruct);
-    if (pPdStruct && !lifetime.isValid()) return;
-    const auto hashString = [&](qint32 i) { listStringCRC.append(XBinary::getStringCustomCRC32(pListStrings->at(i))); };
+    if (!lifetime.isValid()) return;
+    if (!nStrings || nCount <= 0 || !XBinary::isPdStructNotCanceled(pPdStruct)) {
+        for (qint32 count : {nStrings, nCount, nStrings}) {
+            if (!forEachWithProgress(count, pPdStruct, lifetime, [](qint32) {})) return;
+        }
+        return;
+    }
+
+    // Keep the hashed input available for exact comparison across callbacks.
+    const QList<QString> strings = *pListStrings;
+    QVector<StringHash> hashes;
+    hashes.reserve(nStrings);
+    const auto hashString = [&](qint32 i) { hashes.append(qHash(strings.at(i))); };
     if (!forEachWithProgress(nStrings, pPdStruct, lifetime, hashString)) return;
+    StringRecordIndex index(nCount);
     if (!forEachWithProgress(nCount, pPdStruct, lifetime, [&](qint32 i) { index.add(pRecords[i]); })) return;
-    index.sort();
-    forEachWithProgress(listStringCRC.size(), pPdStruct, lifetime, [&](qint32 i) { index.match(listStringCRC.at(i), scan); });
+    if (XBinary::isPdStructNotCanceled(pPdStruct)) index.sort();
+    forEachWithProgress(hashes.size(), pPdStruct, lifetime, [&](qint32 i) { index.match(strings.at(i), hashes.at(i), scan, pPdStruct); });
 }
 
 void NFD_Binary::archiveScan(QMap<XScanEngine::RECORD_NAME, SCANS_STRUCT> *pMapRecords, QList<XArchive::RECORD> *pListArchiveRecords, STRING_RECORD *pRecords,
@@ -266,20 +302,8 @@ void NFD_Binary::archiveScan(QMap<XScanEngine::RECORD_NAME, SCANS_STRUCT> *pMapR
     const ScanContext scan = {pMapRecords, pBasicInfo, fileType1, fileType2, detectType, "ARCHIVE"};
     const qint32 nArchives = pListArchiveRecords->count();
     const qint32 nCount = nRecordsSize / static_cast<qint32>(sizeof(STRING_RECORD));
-    QList<quint32> listStringCRC;
-    StringRecordIndex index(nCount);
-
-    for (qint32 i = 0; (i < nArchives) && XBinary::isPdStructNotCanceled(pPdStruct); ++i) {
-        listStringCRC.append(XBinary::getStringCustomCRC32(pListArchiveRecords->at(i).spInfo.sRecordName));
-    }
-    for (qint32 i = 0; (i < nCount) && XBinary::isPdStructNotCanceled(pPdStruct); ++i) {
-        index.add(pRecords[i]);
-    }
-    index.sort();
-    for (quint32 crc : listStringCRC) {
-        if (!XBinary::isPdStructNotCanceled(pPdStruct)) break;
-        index.match(crc, scan, pPdStruct);
-    }
+    const auto getName = [&](qint32 i) -> const QString & { return pListArchiveRecords->at(i).spInfo.sRecordName; };
+    scanStrings(scan, pRecords, nCount, nArchives, getName, pPdStruct);
 }
 
 void NFD_Binary::archiveExpScan(QMap<XScanEngine::RECORD_NAME, SCANS_STRUCT> *pMapRecords, QList<XArchive::RECORD> *pListArchiveRecords, STRING_RECORD *pRecords,
@@ -289,12 +313,21 @@ void NFD_Binary::archiveExpScan(QMap<XScanEngine::RECORD_NAME, SCANS_STRUCT> *pM
     const ScanContext scan = {pMapRecords, pBasicInfo, fileType1, fileType2, detectType, "ARCHIVE"};
     const qint32 nArchives = pListArchiveRecords->count();
     const qint32 nCount = nRecordsSize / static_cast<qint32>(sizeof(STRING_RECORD));
+    if (!nArchives || nCount <= 0 || !XBinary::isPdStructNotCanceled(pPdStruct)) return;
+
+    QVector<QRegularExpression> expressions;
+    expressions.reserve(nCount);
+    for (qint32 j = 0; j < nCount; ++j) {
+        if (!XBinary::isPdStructNotCanceled(pPdStruct)) return;
+        expressions.append(QRegularExpression(QString::fromUtf8(pRecords[j].pszString)));
+    }
 
     for (qint32 i = 0; (i < nArchives) && XBinary::isPdStructNotCanceled(pPdStruct); ++i) {
         const QString &sName = pListArchiveRecords->at(i).spInfo.sRecordName;
         for (qint32 j = 0; (j < nCount) && XBinary::isPdStructNotCanceled(pPdStruct); ++j) {
             const STRING_RECORD &record = pRecords[j];
-            if (scan.accepts(record.basicInfo) && XBinary::isRegExpPresent(record.pszString, sName)) {
+            // The original helper requires a nonempty capture of the whole match.
+            if (scan.accepts(record.basicInfo) && expressions.at(j).match(sName).capturedLength() > 0) {
                 scan.recordMatch(record.basicInfo, record.pszString);
             }
         }
