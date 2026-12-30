@@ -150,7 +150,7 @@ public:
     QString entryPoint()
     {
         const quint32 token = info.header.EntryPointToken;
-        if ((info.header.Flags & COMIMAGE_FLAGS_NATIVE_ENTRYPOINT) || (token >> 24) != metadata_MethodDef) return {};
+        if ((info.header.Flags & XCLIASSEMBLY_DEF::COMIMAGE_FLAGS_NATIVE_ENTRYPOINT) || (token >> 24) != metadata_MethodDef) return {};
         return methodOwner(token & 0x00ffffff, QStringLiteral("Main"));
     }
 
